@@ -1,0 +1,2501 @@
+<script setup>
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import pinyin from 'pinyin'
+
+// 辅助格线类型选项
+const gridTypes = ['无', '方格', '田字格', '米字格', '椭圆米字格', '回宫格']
+
+// 组件类型定义
+const componentTypes = {
+  SINGLE_CHAR: '单字组件'
+}
+
+// 组件库
+const componentLibrary = ref([
+  {
+    id: 'single-char',
+    name: '单字组件',
+    type: componentTypes.SINGLE_CHAR,
+    description: '单个文字组件，支持各种辅助格线',
+    icon: '田',
+    defaultProps: {
+      text: '字',
+      font: '楷体',
+      size: 24,
+      color: '#FF0000',
+      opacity: 50,
+      gridType: '田字格',
+      showPinyinGrid: false,
+      autoFillPinyin: false
+    }
+  }
+  // 这里可以添加更多组件
+])
+
+// 字帖元素数据
+const characters = ref([
+  { id: '1', chars: [{ id: '11', text: '人', font: '楷体', size: 24, color: '#FF0000', opacity: 50, x: 100, y: 100, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
+  { id: '2', chars: [{ id: '21', text: '生', font: '宋体', size: 24, color: '#FF0000', opacity: 50, x: 150, y: 100, gridType: '回宫格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
+  { id: '3', chars: [{ id: '31', text: '如', font: '黑体', size: 24, color: '#FF0000', opacity: 50, x: 200, y: 100, gridType: '米字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
+  { id: '4', chars: [{ id: '41', text: '梦', font: '楷体', size: 24, color: '#FF0000', opacity: 50, x: 250, y: 100, gridType: '无', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] }
+])
+
+// 选中的元素
+const selectedElement = ref(null)
+
+// 字体选项
+const fontOptions = ['楷体', '宋体', '黑体', '微软雅黑', 'Arial']
+
+// 拖拽状态
+const dragState = ref({
+  isDragging: false,
+  currentElement: null,
+  startX: 0,
+  startY: 0,
+  offsetX: 0,
+  offsetY: 0
+})
+
+// 框选状态
+const selectMode = ref(false)
+const selectionBox = ref({
+  startX: 0,
+  startY: 0,
+  width: 0,
+  height: 0,
+  isActive: false
+})
+const selectedElements = ref([])
+
+// 组件拖拽状态
+const componentDragState = ref({
+  isDragging: false,
+  componentId: null
+})
+
+// 批量输入文本
+const batchInputText = ref('')
+
+// 复制的元素
+const copiedElements = ref([])
+
+// 右键菜单状态
+const contextMenu = ref({
+  visible: false,
+  x: 0,
+  y: 0
+})
+
+// 鼠标位置
+const mousePosition = ref({
+  x: 0,
+  y: 0
+})
+
+// 画布引用
+const canvas = ref(null)
+
+// 画布位置
+const canvasRect = ref({
+  left: 0,
+  top: 0,
+  width: 1200,
+  height: 900
+})
+
+// 画布设置
+const canvasSize = ref({
+  width: 1240, // A6纸宽度（像素）
+  height: 1748 // A6纸高度（像素）
+})
+
+// 画布缩放比例
+const canvasScale = ref(0.3) // 默认缩放比例
+
+// 画布位置偏移
+const canvasOffset = ref({ x: 0, y: 0 })
+
+// 画布拖拽状态
+const canvasDragState = ref({
+  isDragging: false,
+  startX: 0,
+  startY: 0,
+  startOffsetX: 0,
+  startOffsetY: 0
+})
+
+// 画布样式
+const canvasStyle = computed(() => {
+  return {
+    position: 'absolute',
+    left: '50%',
+    top: '50%',
+    width: `${canvasSize.value.width}px`,
+    height: `${canvasSize.value.height}px`,
+    backgroundColor: 'white',
+    boxShadow: '0 0 10px rgba(0,0,0,0.1)',
+    transform: `translate(-50%, -50%) translate(${canvasOffset.value.x}px, ${canvasOffset.value.y}px) scale(${canvasScale.value})`,
+    transformOrigin: 'center center',
+    transition: 'transform 0.3s ease',
+    overflow: 'hidden'
+  }
+})
+
+// 画布尺寸选项
+const canvasSizeOptions = [
+  { name: 'A6', width: 1240, height: 1748 },
+  { name: 'A5', width: 1748, height: 2480 },
+  { name: 'A4', width: 2480, height: 3508 },
+  { name: 'A3', width: 3508, height: 4961 },
+  { name: '自定义', width: 1200, height: 900 }
+]
+
+// 更改画布尺寸
+const changeCanvasSize = (size) => {
+  canvasSize.value = { ...size }
+  
+  // 计算初始缩放比例，使画布宽度刚好铺满编辑区
+  if (canvas.value) {
+    // 使用clientWidth获取从编辑区最左侧到右侧滚动条的宽度
+    const editAreaWidth = canvas.value.clientWidth
+    const initialScale = editAreaWidth / size.width
+    canvasScale.value = Math.max(0.1, Math.min(2, initialScale))
+    // 重置画布偏移
+    canvasOffset.value = { x: 0, y: 0 }
+  }
+}
+
+// 缩放画布
+const zoomCanvas = (delta) => {
+  const newScale = canvasScale.value + delta
+  if (newScale >= 0.1 && newScale <= 2) {
+    canvasScale.value = newScale
+  }
+}
+
+// 处理鼠标滚轮事件（用于缩放）
+const handleWheel = (event) => {
+  event.preventDefault()
+  const delta = event.deltaY > 0 ? -0.1 : 0.1
+  
+  // 计算鼠标在画布上的位置
+  if (canvas.value) {
+    const rect = canvas.value.getBoundingClientRect()
+    const mouseX = event.clientX - rect.left
+    const mouseY = event.clientY - rect.top
+    
+    // 计算鼠标相对于画布中心的偏移
+    const canvasCenterX = rect.width / 2
+    const canvasCenterY = rect.height / 2
+    const offsetX = mouseX - canvasCenterX
+    const offsetY = mouseY - canvasCenterY
+    
+    // 计算缩放前的偏移
+    const preScaleOffsetX = canvasOffset.value.x
+    const preScaleOffsetY = canvasOffset.value.y
+    
+    // 执行缩放
+    zoomCanvas(delta)
+    
+    // 调整偏移量，使缩放中心保持在鼠标位置
+    const scaleRatio = (canvasScale.value + delta) / canvasScale.value
+    canvasOffset.value.x = offsetX * (1 - scaleRatio) + preScaleOffsetX * scaleRatio
+    canvasOffset.value.y = offsetY * (1 - scaleRatio) + preScaleOffsetY * scaleRatio
+  }
+}
+
+// 处理画布拖拽开始
+const handleCanvasDragStart = (event) => {
+  // 只有在没有选中元素且不是框选模式时才允许拖拽画布
+  if (!selectedElement.value && selectedElements.value.length === 0 && !selectMode.value) {
+    canvasDragState.value = {
+      isDragging: true,
+      startX: event.clientX,
+      startY: event.clientY,
+      startOffsetX: canvasOffset.value.x,
+      startOffsetY: canvasOffset.value.y
+    }
+  } else {
+    // 否则调用原来的画布点击处理函数
+    handleCanvasClick(event)
+  }
+}
+
+// 处理画布拖拽移动
+const handleCanvasDragMove = (event) => {
+  if (canvasDragState.value.isDragging) {
+    const deltaX = event.clientX - canvasDragState.value.startX
+    const deltaY = event.clientY - canvasDragState.value.startY
+    
+    canvasOffset.value.x = canvasDragState.value.startOffsetX + deltaX
+    canvasOffset.value.y = canvasDragState.value.startOffsetY + deltaY
+  }
+}
+
+// 处理画布拖拽结束
+const handleCanvasDragEnd = () => {
+  canvasDragState.value.isDragging = false
+}
+
+// 更新选中元素的属性
+const updateProperty = (property, value) => {
+  if (selectedElement.value) {
+    // 找到包含选中字符的元素组
+    characters.value.forEach(elementGroup => {
+      const charIndex = elementGroup.chars.findIndex(char => char.id === selectedElement.value.id)
+      if (charIndex !== -1) {
+        // 更新选中字符的属性
+        elementGroup.chars[charIndex][property] = value
+      }
+    })
+  }
+}
+
+// 从组件库添加组件
+const addComponentFromLibrary = (componentId, x = 100, y = 200) => {
+  const component = componentLibrary.value.find(comp => comp.id === componentId)
+  if (component) {
+    const newChar = {
+      id: generateUniqueId(),
+      ...component.defaultProps,
+      x: x,
+      y: y,
+      componentType: component.type
+    }
+    
+    // 如果启用了自动填充拼音，填充拼音
+    if (newChar.autoFillPinyin) {
+      fillPinyin(newChar)
+    }
+    
+    const newElement = {
+      id: generateUniqueId(),
+      chars: [newChar]
+    }
+    characters.value.push(newElement)
+    selectedElement.value = newChar
+    selectedElements.value = [newChar]
+  }
+}
+
+// 处理组件拖拽开始
+const handleDragStart = (event, componentId) => {
+  componentDragState.value = {
+    isDragging: true,
+    componentId: componentId
+  }
+  event.dataTransfer.effectAllowed = 'copy'
+  event.dataTransfer.setData('text/plain', componentId)
+  
+  // 创建临时的辅助格线元素作为拖拽图像
+  const dragImage = document.createElement('div')
+  dragImage.style.width = '40px'
+  dragImage.style.height = '40px'
+  dragImage.style.border = '1px solid #006400'
+  dragImage.style.position = 'relative'
+  dragImage.style.background = 'white'
+  
+  // 添加十字交叉线
+  const horizontalLine = document.createElement('div')
+  horizontalLine.style.position = 'absolute'
+  horizontalLine.style.top = '50%'
+  horizontalLine.style.left = '0'
+  horizontalLine.style.width = '100%'
+  horizontalLine.style.height = '1px'
+  horizontalLine.style.background = '#006400'
+  horizontalLine.style.transform = 'translateY(-50%)'
+  
+  const verticalLine = document.createElement('div')
+  verticalLine.style.position = 'absolute'
+  verticalLine.style.top = '0'
+  verticalLine.style.left = '50%'
+  verticalLine.style.width = '1px'
+  verticalLine.style.height = '100%'
+  verticalLine.style.background = '#006400'
+  verticalLine.style.transform = 'translateX(-50%)'
+  
+  dragImage.appendChild(horizontalLine)
+  dragImage.appendChild(verticalLine)
+  
+  // 添加到文档中
+  document.body.appendChild(dragImage)
+  
+  // 设置为拖拽图像
+  event.dataTransfer.setDragImage(dragImage, 20, 20)
+  
+  // 拖拽结束后移除临时元素
+  setTimeout(() => {
+    document.body.removeChild(dragImage)
+  }, 0)
+}
+
+// 处理拖拽经过
+const handleDragOver = (event) => {
+  event.preventDefault()
+  event.dataTransfer.dropEffect = 'copy'
+}
+
+// 处理拖拽释放
+const handleDrop = (event) => {
+  event.preventDefault()
+  
+  if (componentDragState.value.isDragging && canvas.value) {
+    const rect = canvas.value.getBoundingClientRect()
+    const x = event.clientX - rect.left
+    const y = event.clientY - rect.top
+    
+    const componentId = event.dataTransfer.getData('text/plain')
+    if (componentId) {
+      addComponentFromLibrary(componentId, x, y)
+    }
+  }
+  
+  // 重置拖拽状态
+  componentDragState.value = {
+    isDragging: false,
+    componentId: null
+  }
+}
+
+// 处理批量输入
+const handleBatchInput = () => {
+  if (batchInputText.value && selectedElement.value) {
+    const text = batchInputText.value
+    const baseX = selectedElement.value.x
+    const baseY = selectedElement.value.y
+    const size = selectedElement.value.size
+    const font = selectedElement.value.font
+    const color = selectedElement.value.color
+    const opacity = selectedElement.value.opacity
+    const gridType = selectedElement.value.gridType
+    
+    // 清空当前元素组
+    let targetElementGroup = null
+    characters.value.forEach(elementGroup => {
+      if (elementGroup.chars.some(char => char.id === selectedElement.value.id)) {
+        targetElementGroup = elementGroup
+      }
+    })
+    
+    if (targetElementGroup) {
+      targetElementGroup.chars = []
+      
+      // 为每个文字创建独立的字符元素
+      for (let i = 0; i < text.length; i++) {
+        const charText = text[i]
+        const newChar = {
+          id: Date.now() + i,
+          text: charText,
+          font: font,
+          size: size,
+          color: color,
+          opacity: opacity,
+          x: baseX + (i * size * 2.5), // 每个文字向右偏移
+          y: baseY,
+          gridType: gridType,
+          showPinyinGrid: selectedElement.value.showPinyinGrid || false,
+          autoFillPinyin: selectedElement.value.autoFillPinyin || false,
+          componentType: componentTypes.SINGLE_CHAR
+        }
+        
+        // 如果启用了自动填充拼音，填充拼音
+        if (newChar.autoFillPinyin) {
+          fillPinyin(newChar)
+        }
+        
+        targetElementGroup.chars.push(newChar)
+      }
+      
+      // 选中第一个字符
+      if (targetElementGroup.chars.length > 0) {
+        selectedElement.value = targetElementGroup.chars[0]
+        selectedElements.value = [targetElementGroup.chars[0]]
+      }
+      
+      // 清空批量输入框
+      batchInputText.value = ''
+    }
+  }
+}
+
+// 复制选中元素
+const copySelectedElements = () => {
+  // 检查是否有选中的元素
+  if (selectedElements.value.length > 0) {
+    // 深拷贝选中的元素，确保每次都是全新的副本
+    copiedElements.value = selectedElements.value.map(element => {
+      return JSON.parse(JSON.stringify({
+        ...element,
+        id: null // 稍后生成新的ID
+      }))
+    })
+  } else if (selectedElement.value) {
+    // 单选模式下，复制单个选中的元素，确保每次都是全新的副本
+    copiedElements.value = [JSON.parse(JSON.stringify({
+      ...selectedElement.value,
+      id: null // 稍后生成新的ID
+    }))]
+  }
+}
+
+// 生成唯一ID的函数
+const generateUniqueId = () => {
+  return (Date.now() + Math.floor(Math.random() * 1000000)).toString()
+}
+
+// 粘贴元素
+const pasteElements = (x, y) => {
+  if (copiedElements.value.length > 0) {
+    let baseX = 100
+    let baseY = 100
+    
+    // 如果提供了坐标，转换为画布坐标
+    if (x && y && canvas.value) {
+      const rect = canvas.value.getBoundingClientRect()
+      baseX = x - rect.left
+      baseY = y - rect.top
+    } else if (mousePosition.value.x && mousePosition.value.y) {
+      // 使用当前鼠标位置
+      baseX = mousePosition.value.x
+      baseY = mousePosition.value.y
+    }
+    
+    // 为每个复制的元素创建独立的元素组
+    const newElements = []
+    copiedElements.value.forEach((element, index) => {
+      const newElementGroup = {
+        id: generateUniqueId(), // 确保ID唯一
+        chars: []
+      }
+      
+      const newChar = {
+        ...element,
+        id: generateUniqueId(), // 确保ID唯一
+        x: baseX + (index * element.size * 2.5), // 每个元素向右偏移
+        y: baseY
+      }
+      newElementGroup.chars.push(newChar)
+      characters.value.push(newElementGroup)
+      newElements.push(newChar)
+    })
+    
+    // 只选中第一个粘贴出来的新元素
+    if (newElements.length > 0) {
+      // 确保只选中当前粘贴的元素，不累积之前的选中元素
+      selectedElement.value = newElements[0]
+      selectedElements.value = [newElements[0]]
+    }
+  }
+}
+
+// 处理键盘事件
+const handleKeyDown = (event) => {
+  // 检查是否在输入框中
+  const target = event.target;
+  const isInput = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
+  
+  // 复制：Ctrl+C 或 Command+C
+  if ((event.ctrlKey || event.metaKey) && event.key === 'c') {
+    console.log('Copy shortcut pressed')
+    copySelectedElements()
+  }
+  // 粘贴：Ctrl+V 或 Command+V
+  if ((event.ctrlKey || event.metaKey) && event.key === 'v') {
+    console.log('Paste shortcut pressed')
+    // 计算粘贴位置（当前鼠标位置或默认位置）
+    const pasteX = mousePosition.value.x || 100
+    const pasteY = mousePosition.value.y || 100
+    pasteElements(pasteX, pasteY)
+  }
+  // 删除：Delete 键（只有在非输入框中才触发）
+  if (!isInput && (event.key === 'Delete' || event.key === 'Backspace')) {
+    console.log('Delete shortcut pressed')
+    deleteElement()
+  }
+}
+
+// 处理鼠标右键
+const handleContextMenu = (event) => {
+  event.preventDefault()
+  
+  // 当有选中元素或者有复制的元素时，显示右键菜单
+  if (selectedElements.value.length > 0 || selectedElement.value || copiedElements.value.length > 0) {
+    contextMenu.value = {
+      visible: true,
+      x: event.clientX,
+      y: event.clientY
+    }
+  }
+}
+
+// 关闭右键菜单
+const closeContextMenu = () => {
+  contextMenu.value = {
+    visible: false,
+    x: 0,
+    y: 0
+  }
+}
+
+// 从右键菜单复制
+const copyFromContextMenu = () => {
+  copySelectedElements()
+  closeContextMenu()
+}
+
+// 从右键菜单粘贴
+const pasteFromContextMenu = () => {
+  console.log('Paste from context menu')
+  pasteElements(contextMenu.value.x, contextMenu.value.y)
+  closeContextMenu()
+}
+
+// 从右键菜单删除
+const deleteFromContextMenu = () => {
+  deleteElement()
+  closeContextMenu()
+}
+
+// 添加新元素（默认添加单字组件）
+const addElement = () => {
+  addComponentFromLibrary('single-char')
+}
+
+// 删除选中元素
+const deleteElement = () => {
+  if (selectMode.value && selectedElements.value.length > 0) {
+    // 框选模式下，删除所有选中的元素
+    selectedElements.value.forEach(element => {
+      // 找到包含选中字符的元素组
+      const elementIndex = characters.value.findIndex(group => 
+        group.chars.some(char => char.id === element.id)
+      )
+      
+      if (elementIndex !== -1) {
+        const group = characters.value[elementIndex]
+        // 从元素组中删除选中的字符
+        group.chars = group.chars.filter(char => char.id !== element.id)
+        
+        // 如果元素组中没有其他字符，则删除整个元素组
+        if (group.chars.length === 0) {
+          characters.value.splice(elementIndex, 1)
+        }
+      }
+    })
+    
+    // 清空选中状态
+    selectedElements.value = []
+    selectedElement.value = null
+  } else if (selectedElement.value) {
+    // 单选模式下，删除当前选中的元素
+    // 找到包含选中字符的元素组
+    const elementIndex = characters.value.findIndex(element => 
+      element.chars.some(char => char.id === selectedElement.value.id)
+    )
+    
+    if (elementIndex !== -1) {
+      const element = characters.value[elementIndex]
+      // 从元素组中删除选中的字符
+      element.chars = element.chars.filter(char => char.id !== selectedElement.value.id)
+      
+      // 如果元素组中没有其他字符，则删除整个元素组
+      if (element.chars.length === 0) {
+        characters.value.splice(elementIndex, 1)
+      }
+      
+      selectedElement.value = null
+    }
+  }
+}
+
+// 计算容器样式
+const getContainerStyle = (element) => {
+  const size = element.size * 2.5; // 容器大小为字体大小的2.5倍
+  // 在正常模式下，只根据selectedElement.value来判断元素是否被选中
+  // 在框选模式下，根据selectedElements.value来判断元素是否被选中
+  const isSelected = selectMode.value 
+    ? selectedElements.value.some(el => el.id === element.id)
+    : selectedElement.value && selectedElement.value.id === element.id;
+  return {
+    position: 'absolute',
+    left: `${element.x}px`,
+    top: `${element.y}px`,
+    width: `${size}px`,
+    height: `${size}px`,
+    cursor: 'move',
+    border: isSelected ? '2px solid #4CAF50' : '2px solid transparent',
+    userSelect: 'none',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center'
+  }
+}
+
+// 将十六进制颜色转换为RGBA
+const hexToRgba = (hex, opacityPercent) => {
+  const r = parseInt(hex.slice(1, 3), 16)
+  const g = parseInt(hex.slice(3, 5), 16)
+  const b = parseInt(hex.slice(5, 7), 16)
+  const a = opacityPercent / 100
+  return `rgba(${r}, ${g}, ${b}, ${a})`
+}
+
+// 计算文字样式
+const getCharacterStyle = (element) => {
+  const containerHeight = element.size * 2.5; // 容器高度
+  const fontSize = containerHeight * 0.8; // 字体高度占框线高度的80%
+  return {
+    fontFamily: element.font,
+    fontSize: `${fontSize}px`,
+    lineHeight: `${containerHeight}px`,
+    color: hexToRgba(element.color, element.opacity !== undefined ? element.opacity : 100),
+    textAlign: 'center'
+  }
+}
+
+// 处理元素点击
+const handleClick = (element, event) => {
+  event.stopPropagation()
+  
+  if (selectMode.value && (event.ctrlKey || event.metaKey)) {
+    // 框选模式下，按住Ctrl键点击已选中的元素，取消选中
+    const index = selectedElements.value.findIndex(el => el.id === element.id)
+    if (index !== -1) {
+      // 从选中列表中移除元素
+      selectedElements.value.splice(index, 1)
+      // 更新当前选中元素
+      if (selectedElements.value.length > 0) {
+        selectedElement.value = selectedElements.value[0]
+      } else {
+        selectedElement.value = null
+      }
+    } else {
+      // 框选模式下，按住Ctrl键点击未选中的元素，添加到选中列表
+      selectedElements.value.push(element)
+      selectedElement.value = element
+    }
+  } else {
+    // 正常模式下，只选择当前元素
+    selectedElement.value = element
+    selectedElements.value = [element]
+  }
+}
+
+// 处理鼠标按下
+const handleMouseDown = (element, event) => {
+  event.stopPropagation()
+  
+  if (selectMode.value) {
+    // 框选模式下，点击元素时保持当前选中状态并开始拖拽
+    if (!selectedElements.value.includes(element)) {
+      selectedElements.value = [element]
+      selectedElement.value = element
+    }
+    // 开始拖拽所有选中元素
+    dragState.value = {
+      isDragging: true,
+      currentElement: element,
+      startX: event.clientX,
+      startY: event.clientY,
+      offsetX: 0,
+      offsetY: 0
+    }
+  } else {
+    // 正常模式下，只选择当前元素
+    selectedElement.value = element
+    selectedElements.value = [element]
+    dragState.value = {
+      isDragging: true,
+      currentElement: element,
+      startX: event.clientX,
+      startY: event.clientY,
+      offsetX: 0,
+      offsetY: 0
+    }
+  }
+}
+
+// 磁吸贴靠阈值
+const SNAP_THRESHOLD = 8
+
+// 磁吸状态
+const snapState = ref({
+  isSnapped: false,
+  snapType: '', // 'center', 'left', 'right', 'top', 'bottom'
+  snapElementId: null
+})
+
+// 处理鼠标移动
+const handleMouseMove = (event) => {
+  // 更新鼠标位置
+  if (canvas.value) {
+    const rect = canvas.value.getBoundingClientRect()
+    // 计算鼠标在画布上的位置，考虑缩放和偏移
+    const screenX = event.clientX - rect.left
+    const screenY = event.clientY - rect.top
+    mousePosition.value = {
+      x: screenX,
+      y: screenY
+    }
+  }
+
+  // 处理画布拖拽
+  if (canvasDragState.value.isDragging) {
+    handleCanvasDragMove(event)
+    return
+  }
+
+  // 处理框选模式
+  if (selectMode.value && selectionBox.value.isActive) {
+    if (canvas.value) {
+      const rect = canvas.value.getBoundingClientRect()
+      const currentX = event.clientX - rect.left
+      const currentY = event.clientY - rect.top
+      
+      // 更新选择框大小
+      selectionBox.value.width = currentX - selectionBox.value.startX
+      selectionBox.value.height = currentY - selectionBox.value.startY
+    }
+  } else if (dragState.value.isDragging && dragState.value.currentElement) {
+    // 计算移动偏移量
+    let offsetX = event.clientX - dragState.value.startX
+    let offsetY = event.clientY - dragState.value.startY
+    
+    // 重置磁吸状态
+    snapState.value = {
+      isSnapped: false,
+      snapType: '',
+      snapElementId: null
+    }
+    
+    // 存储最近的吸附点信息
+    let closestSnap = {
+      distance: Infinity,
+      offsetX: offsetX,
+      offsetY: offsetY,
+      snapType: '',
+      snapElementId: null
+    }
+    
+    // 遍历所有元素，找到距离最近的吸附点
+    characters.value.forEach(elementGroup => {
+      elementGroup.chars.forEach(char => {
+        // 跳过当前拖拽的元素
+        if (selectedElements.value.some(el => el.id === char.id)) {
+          return
+        }
+        
+        // 计算元素的边界
+        const charWidth = char.size * 2.5
+        const charHeight = char.size * 2.5
+        const charLeft = char.x
+        const charTop = char.y
+        const charRight = charLeft + charWidth
+        const charBottom = charTop + charHeight
+        const charCenterX = charLeft + charWidth / 2
+        const charCenterY = charTop + charHeight / 2
+        
+        // 检查每个选中的元素与当前元素的距离
+        selectedElements.value.forEach(selectedElement => {
+          const selectedWidth = selectedElement.size * 2.5
+          const selectedHeight = selectedElement.size * 2.5
+          const selectedLeft = selectedElement.x + offsetX
+          const selectedTop = selectedElement.y + offsetY
+          const selectedRight = selectedLeft + selectedWidth
+          const selectedBottom = selectedTop + selectedHeight
+          const selectedCenterX = selectedLeft + selectedWidth / 2
+          const selectedCenterY = selectedTop + selectedHeight / 2
+          
+          // 计算水平方向的距离和吸附位置
+          const leftDistance = Math.abs(selectedRight - charLeft)
+          if (leftDistance < SNAP_THRESHOLD && leftDistance < closestSnap.distance) {
+            closestSnap = {
+              distance: leftDistance,
+              offsetX: charLeft - selectedElement.x - selectedWidth - 1, // 1像素间距
+              offsetY: offsetY,
+              snapType: 'right',
+              snapElementId: char.id
+            }
+          }
+          
+          const rightDistance = Math.abs(selectedLeft - charRight)
+          if (rightDistance < SNAP_THRESHOLD && rightDistance < closestSnap.distance) {
+            closestSnap = {
+              distance: rightDistance,
+              offsetX: charRight - selectedElement.x + 1, // 1像素间距
+              offsetY: offsetY,
+              snapType: 'left',
+              snapElementId: char.id
+            }
+          }
+          
+          const centerXDistance = Math.abs(selectedCenterX - charCenterX)
+          if (centerXDistance < SNAP_THRESHOLD && centerXDistance < closestSnap.distance) {
+            closestSnap = {
+              distance: centerXDistance,
+              offsetX: charCenterX - selectedElement.x - selectedWidth / 2,
+              offsetY: offsetY,
+              snapType: 'center',
+              snapElementId: char.id
+            }
+          }
+          
+          // 计算垂直方向的距离和吸附位置
+          const topDistance = Math.abs(selectedBottom - charTop)
+          if (topDistance < SNAP_THRESHOLD && topDistance < closestSnap.distance) {
+            closestSnap = {
+              distance: topDistance,
+              offsetX: offsetX,
+              offsetY: charTop - selectedElement.y - selectedHeight - 1, // 1像素间距
+              snapType: 'bottom',
+              snapElementId: char.id
+            }
+          }
+          
+          const bottomDistance = Math.abs(selectedTop - charBottom)
+          if (bottomDistance < SNAP_THRESHOLD && bottomDistance < closestSnap.distance) {
+            closestSnap = {
+              distance: bottomDistance,
+              offsetX: offsetX,
+              offsetY: charBottom - selectedElement.y + 1, // 1像素间距
+              snapType: 'top',
+              snapElementId: char.id
+            }
+          }
+          
+          const centerYDistance = Math.abs(selectedCenterY - charCenterY)
+          if (centerYDistance < SNAP_THRESHOLD && centerYDistance < closestSnap.distance) {
+            closestSnap = {
+              distance: centerYDistance,
+              offsetX: offsetX,
+              offsetY: charCenterY - selectedElement.y - selectedHeight / 2,
+              snapType: 'center',
+              snapElementId: char.id
+            }
+          }
+        })
+      })
+    })
+    
+    // 如果找到最近的吸附点，使用其偏移量
+    if (closestSnap.distance < SNAP_THRESHOLD) {
+      offsetX = closestSnap.offsetX
+      offsetY = closestSnap.offsetY
+      snapState.value = {
+        isSnapped: true,
+        snapType: closestSnap.snapType,
+        snapElementId: closestSnap.snapElementId
+      }
+    }
+    
+    // 移动所有选中的元素
+    selectedElements.value.forEach(selectedElement => {
+      // 查找元素在characters数组中的实际位置
+      characters.value.forEach(elementGroup => {
+        const charIndex = elementGroup.chars.findIndex(char => char.id === selectedElement.id)
+        if (charIndex !== -1) {
+          // 直接修改characters数组中的元素
+          elementGroup.chars[charIndex].x += offsetX
+          elementGroup.chars[charIndex].y += offsetY
+        }
+      })
+    })
+    
+    // 更新拖拽状态
+    dragState.value.startX = event.clientX
+    dragState.value.startY = event.clientY
+  }
+}
+
+// 切换框选模式
+const toggleSelectMode = () => {
+  selectMode.value = !selectMode.value
+  if (!selectMode.value) {
+    // 退出框选模式时，重置选择状态
+    selectedElements.value = []
+    selectionBox.value.isActive = false
+  }
+}
+
+// 处理鼠标释放
+const handleMouseUp = () => {
+  // 处理画布拖拽结束
+  if (canvasDragState.value.isDragging) {
+    handleCanvasDragEnd()
+    return
+  }
+  
+  if (dragState.value.isDragging) {
+    // 只有在拖拽结束时才处理
+    dragState.value.isDragging = false
+    dragState.value.currentElement = null
+    // 重置磁吸状态
+    snapState.value = {
+      isSnapped: false,
+      snapType: '',
+      snapElementId: null
+    }
+    // 在框选模式下，保持选中状态以便进行复制粘贴操作
+    // 非框选模式下，也保持选中状态以便进行复制粘贴操作
+    // 只有在点击空白处时才取消选中
+    // if (!selectMode.value) {
+    //   // 非框选模式下，恢复未选中状态
+    //   selectedElement.value = null
+    //   selectedElements.value = []
+    // }
+  } else if (selectMode.value && selectionBox.value.isActive) {
+    // 框选模式下，处理框选结束
+    const box = selectionBox.value
+    selectedElements.value = []
+    
+    // 计算选择框的边界（处理从右下往左上拖动的情况）
+    const boxLeft = Math.min(box.startX, box.startX + box.width)
+    const boxRight = Math.max(box.startX, box.startX + box.width)
+    const boxTop = Math.min(box.startY, box.startY + box.height)
+    const boxBottom = Math.max(box.startY, box.startY + box.height)
+    
+    // 检查哪些元素在框选范围内
+    characters.value.forEach(elementGroup => {
+      elementGroup.chars.forEach(char => {
+        const charWidth = char.size * 2.5
+        const charHeight = char.size * 2.5
+        
+        // 直接使用元素的画布坐标与选择框的画布坐标进行比较
+        // 首先将选择框的屏幕坐标转换为画布坐标
+        const canvasRect = canvas.value.getBoundingClientRect()
+        const canvasCenterX = canvasRect.width / 2
+        const canvasCenterY = canvasRect.height / 2
+        
+        // 转换选择框的屏幕坐标为画布坐标
+        // 公式：画布坐标 = (屏幕坐标 - canvasCenter) / scale - canvasOffset
+        const boxLeftCanvas = (boxLeft - canvasCenterX) / canvasScale.value - canvasOffset.value.x
+        const boxRightCanvas = (boxRight - canvasCenterX) / canvasScale.value - canvasOffset.value.x
+        const boxTopCanvas = (boxTop - canvasCenterY) / canvasScale.value - canvasOffset.value.y
+        const boxBottomCanvas = (boxBottom - canvasCenterY) / canvasScale.value - canvasOffset.value.y
+        
+        // 元素的画布坐标
+        const charLeft = char.x
+        const charTop = char.y
+        const charRight = charLeft + charWidth
+        const charBottom = charTop + charHeight
+        
+        // 检查元素是否与选择框相交
+        // 使用更宽松的碰撞检测，只要元素与选择框有重叠就选中
+        if (charLeft < boxRightCanvas && charRight > boxLeftCanvas &&
+            charTop < boxBottomCanvas && charBottom > boxTopCanvas) {
+          selectedElements.value.push(char)
+        }
+      })
+    })
+    
+    // 如果有选中元素，设置第一个为当前选中元素以便属性面板显示
+    if (selectedElements.value.length > 0) {
+      selectedElement.value = selectedElements.value[0]
+    }
+    
+    // 重置选择框
+    selectionBox.value.isActive = false
+  }
+  // 非拖拽状态下不取消选中，保持选中状态以便操作属性面板
+}
+
+// 处理画布点击
+const handleCanvasClick = (event) => {
+  if (selectMode.value) {
+    // 框选模式下，开始框选
+    if (canvas.value) {
+      const rect = canvas.value.getBoundingClientRect()
+      const startX = event.clientX - rect.left
+      const startY = event.clientY - rect.top
+      selectionBox.value = {
+        startX: startX,
+        startY: startY,
+        width: 0,
+        height: 0,
+        isActive: true
+      }
+    }
+  } else {
+    // 正常模式下，点击空白处取消选中
+    selectedElement.value = null
+    selectedElements.value = []
+  }
+}
+
+// 处理文本输入
+const handleTextInput = (element, event) => {
+  const inputText = event.target.value
+  
+  // 找到包含当前元素的元素组
+  let targetElementGroup = null
+  characters.value.forEach(elementGroup => {
+    if (elementGroup.chars.some(char => char.id === element.id)) {
+      targetElementGroup = elementGroup
+    }
+  })
+  
+  if (targetElementGroup) {
+    // 保存当前元素的属性
+    const currentFont = element.font
+    const currentSize = element.size
+    const currentColor = element.color
+    const currentOpacity = element.opacity !== undefined ? element.opacity : 100
+    const currentX = element.x
+    const currentY = element.y
+    const currentGridType = element.gridType
+    const currentComponentType = element.componentType || componentTypes.SINGLE_CHAR
+    const currentShowPinyinGrid = element.showPinyinGrid || false
+    const currentAutoFillPinyin = element.autoFillPinyin || false
+    
+    // 清空当前元素组
+    targetElementGroup.chars = []
+    
+    // 为每个文字创建独立的字符元素
+    for (let i = 0; i < inputText.length; i++) {
+      const charText = inputText[i]
+      const newChar = {
+        id: generateUniqueId(),
+        text: charText,
+        font: currentFont,
+        size: currentSize,
+        color: currentColor,
+        opacity: currentOpacity,
+        x: currentX + (i * currentSize * 2.5), // 每个文字向右偏移
+        y: currentY,
+        gridType: currentGridType,
+        showPinyinGrid: currentShowPinyinGrid,
+        autoFillPinyin: currentAutoFillPinyin,
+        componentType: currentComponentType
+      }
+      
+      // 如果启用了自动填充拼音，填充拼音
+      if (currentAutoFillPinyin) {
+        fillPinyin(newChar)
+      }
+      
+      targetElementGroup.chars.push(newChar)
+    }
+    
+    // 选中第一个字符，即使输入为空也保持选中状态
+    if (targetElementGroup.chars.length > 0) {
+      selectedElement.value = targetElementGroup.chars[0]
+    } else {
+      // 输入为空时，创建一个空字符元素，保持选中状态
+      const emptyChar = {
+        id: generateUniqueId(),
+        text: '',
+        font: currentFont,
+        size: currentSize,
+        color: currentColor,
+        opacity: currentOpacity,
+        x: currentX,
+        y: currentY,
+        gridType: currentGridType,
+        showPinyinGrid: currentShowPinyinGrid,
+        autoFillPinyin: currentAutoFillPinyin,
+        componentType: currentComponentType
+      }
+      targetElementGroup.chars.push(emptyChar)
+      selectedElement.value = emptyChar
+    }
+  }
+}
+
+// 生成水平标尺刻度
+const generateHorizontalTicks = () => {
+  const ticks = []
+  for (let i = 0; i <= 1200; i += 10) {
+    ticks.push(i)
+  }
+  return ticks
+}
+
+// 生成垂直标尺刻度
+const generateVerticalTicks = () => {
+  const ticks = []
+  for (let i = 0; i <= 900; i += 10) {
+    ticks.push(i)
+  }
+  return ticks
+}
+
+// 初始化画布位置
+onMounted(() => {
+  if (canvas.value) {
+    const rect = canvas.value.getBoundingClientRect()
+    canvasRect.value = {
+      left: rect.left,
+      top: rect.top,
+      width: rect.width,
+      height: rect.height
+    }
+  }
+  
+  // 全局绑定键盘事件
+  document.addEventListener('keydown', handleKeyDown)
+})
+
+// 清理事件监听器
+onUnmounted(() => {
+  document.removeEventListener('keydown', handleKeyDown)
+})
+
+// 获取参考线位置
+const getSnapLinePosition = (elementId, positionType) => {
+  // 查找被靠近的元素
+  for (const elementGroup of characters.value) {
+    for (const char of elementGroup.chars) {
+      if (char.id === elementId) {
+        if (positionType === 'left') {
+          return char.x + (char.size * 2.5) / 2 - 100; // 从元素中心向左延伸100px
+        } else if (positionType === 'top') {
+          return char.y + (char.size * 2.5) / 2 - 100; // 从元素中心向上延伸100px
+        }
+      }
+    }
+  }
+  return 0;
+}
+
+// 获取参考线长度
+const getSnapLineLength = (elementId, direction) => {
+  return 200; // 参考线长度为200px
+}
+
+// 填充拼音
+const fillPinyin = (element) => {
+  if (!element || !element.text) return
+  
+  console.log('Filling pinyin for element:', element.text)
+  
+  try {
+    // 尝试使用pinyin库
+    let pinyinText = ''
+    
+    // 逐字生成拼音
+    for (let i = 0; i < element.text.length; i++) {
+      const char = element.text[i]
+      try {
+        // 检查pinyin库是否可用
+        const pinyinFunction = pinyin.default || pinyin
+        if (typeof pinyinFunction === 'function') {
+          console.log('Pinyin library is available')
+          // 获取pinyin常量
+          const pinyinConstants = pinyin.default || pinyin
+          // 使用pinyin库生成拼音，带声调
+          const pinyinArray = pinyinFunction(char, {
+            style: pinyinConstants.STYLE_TONE || 1 // 使用STYLE_TONE或1作为后备
+          })
+          console.log('Pinyin array for', char, ':', pinyinArray)
+          if (pinyinArray && pinyinArray[0] && pinyinArray[0][0]) {
+            pinyinText += pinyinArray[0][0] + ' '
+          } else {
+            // 如果pinyin库无法生成拼音，使用原字符
+            console.log('Pinyin array is empty for', char)
+            pinyinText += char + ' '
+          }
+        } else {
+          // 如果pinyin库不可用，使用简单的拼音映射
+          console.log('Pinyin library is not available, using fallback map')
+          const pinyinMap = {
+            '人': 'rén',
+            '生': 'shēng',
+            '如': 'rú',
+            '梦': 'mèng',
+            '字': 'zì',
+            '你': 'nǐ',
+            '好': 'hǎo',
+            '世': 'shì',
+            '界': 'jiè'
+          }
+          if (pinyinMap[char]) {
+            pinyinText += pinyinMap[char] + ' '
+          } else {
+            pinyinText += char + ' '
+          }
+        }
+      } catch (e) {
+        // 如果pinyin库出错，使用原字符
+        console.error('Error using pinyin library for', char, ':', e)
+        pinyinText += char + ' '
+      }
+    }
+    
+    pinyinText = pinyinText.trim()
+    
+    console.log('Pinyin text:', pinyinText)
+    
+    // 存储拼音到元素属性
+    element.pinyin = pinyinText
+    
+    // 同时更新characters数组中的对应元素
+    characters.value.forEach(elementGroup => {
+      const charIndex = elementGroup.chars.findIndex(char => char.id === element.id)
+      if (charIndex !== -1) {
+        elementGroup.chars[charIndex].pinyin = pinyinText
+      }
+    })
+    
+    console.log('Element after filling pinyin:', element)
+  } catch (error) {
+    console.error('Error filling pinyin:', error)
+    // 出错时使用默认值
+    element.pinyin = 'pīn yīn'
+    
+    // 同时更新characters数组中的对应元素
+    characters.value.forEach(elementGroup => {
+      const charIndex = elementGroup.chars.findIndex(char => char.id === element.id)
+      if (charIndex !== -1) {
+        elementGroup.chars[charIndex].pinyin = 'pīn yīn'
+      }
+    })
+  }
+}
+
+// 生成刻度数组
+const horizontalTicks = generateHorizontalTicks()
+const verticalTicks = generateVerticalTicks()
+</script>
+
+<template>
+  <div class="app-container" @mousemove="handleMouseMove" @mouseup="handleMouseUp" @click="closeContextMenu">
+    <!-- 顶部工具栏 -->
+    <header class="toolbar">
+      <h1>字帖设计工具</h1>
+      <div class="toolbar-buttons">
+        <button @click="deleteElement" :disabled="!selectedElement">删除选中</button>
+        <button @click="toggleSelectMode" :class="{ 'active': selectMode }">框选模式</button>
+      </div>
+    </header>
+
+    <!-- 主内容区 -->
+    <div class="main-content">
+      <!-- 左侧面板容器 -->
+      <div class="left-panel-container">
+        <!-- 组件库面板 -->
+        <div class="component-library-panel">
+          <h3>组件库</h3>
+          <div class="component-list">
+            <div 
+              v-for="component in componentLibrary" 
+              :key="component.id"
+              class="component-item"
+              @click="addComponentFromLibrary(component.id)"
+              draggable="true"
+              @dragstart="handleDragStart($event, component.id)"
+            >
+              <div class="component-icon">{{ component.icon }}</div>
+              <div class="component-info">
+                <div class="component-name">{{ component.name }}</div>
+                <div class="component-description">{{ component.description }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <!-- 属性设置面板 -->
+        <div class="property-panel">
+          <h3>属性设置</h3>
+          <div v-if="selectedElement" class="property-group">
+            <div class="property-item">
+                      <label>文本:</label>
+                      <input 
+                        type="text" 
+                        v-model="selectedElement.text"
+                        @input="handleTextInput(selectedElement, $event)"
+                      />
+                    </div>
+            <div class="property-item">
+              <label>批量输入:</label>
+              <textarea 
+                v-model="batchInputText"
+                placeholder="输入多个文字，如：你好世界"
+                class="batch-input-textarea"
+              ></textarea>
+              <button @click="handleBatchInput" class="batch-input-button">生成</button>
+            </div>
+            <div class="property-item">
+              <label>字体:</label>
+              <select 
+                v-model="selectedElement.font"
+                @change="updateProperty('font', selectedElement.font)"
+              >
+                <option v-for="font in fontOptions" :key="font" :value="font">{{ font }}</option>
+              </select>
+            </div>
+            <div class="property-item">
+              <label>大小:</label>
+              <input 
+                type="number" 
+                v-model.number="selectedElement.size"
+                @input="updateProperty('size', selectedElement.size)"
+                min="8"
+                max="120"
+              />
+            </div>
+            <div class="property-item">
+              <label>颜色:</label>
+              <input 
+                type="color" 
+                v-model="selectedElement.color"
+                @input="updateProperty('color', selectedElement.color)"
+              />
+            </div>
+            <div class="property-item">
+              <label>透明度 (%):</label>
+              <input 
+                type="number" 
+                v-model.number="selectedElement.opacity"
+                @input="updateProperty('opacity', selectedElement.opacity)"
+                min="0"
+                max="100"
+              />
+            </div>
+            <div class="property-item">
+              <label>位置 X:</label>
+              <input 
+                type="number" 
+                v-model.number="selectedElement.x"
+                @input="updateProperty('x', selectedElement.x)"
+              />
+            </div>
+            <div class="property-item">
+              <label>位置 Y:</label>
+              <input 
+                type="number" 
+                v-model.number="selectedElement.y"
+                @input="updateProperty('y', selectedElement.y)"
+              />
+            </div>
+            <div class="property-item">
+              <label>辅助格线:</label>
+              <select 
+                v-model="selectedElement.gridType"
+                @change="updateProperty('gridType', selectedElement.gridType)"
+              >
+                <option v-for="type in gridTypes" :key="type" :value="type">{{ type }}</option>
+              </select>
+            </div>
+            <div class="property-item">
+              <label>拼音格:</label>
+              <input 
+                type="checkbox" 
+                v-model="selectedElement.showPinyinGrid"
+                @change="updateProperty('showPinyinGrid', selectedElement.showPinyinGrid)"
+              />
+            </div>
+            <div class="property-item">
+              <label>自动填充拼音:</label>
+              <input 
+                type="checkbox" 
+                v-model="selectedElement.autoFillPinyin"
+                @change="updateProperty('autoFillPinyin', selectedElement.autoFillPinyin); if (selectedElement.autoFillPinyin) { fillPinyin(selectedElement); }"
+              />
+            </div>
+            <div class="property-item">
+              <label>组件类型:</label>
+              <input 
+                type="text" 
+                :value="selectedElement.componentType"
+                readonly
+              />
+            </div>
+          </div>
+          <div v-else class="no-selection">
+            请选择一个元素进行编辑
+          </div>
+          <!-- 画布设置 -->
+          <div class="property-group">
+            <h4>画布设置</h4>
+            <div class="property-item">
+              <label>画布尺寸:</label>
+              <select @change="changeCanvasSize(canvasSizeOptions[$event.target.selectedIndex])">
+                <option v-for="(option, index) in canvasSizeOptions" :key="index" :value="index">
+                  {{ option.name }}
+                </option>
+              </select>
+            </div>
+            <div class="property-item">
+              <label>缩放比例:</label>
+              <input 
+                type="number" 
+                v-model.number="canvasScale"
+                min="0.1"
+                max="2"
+                step="0.1"
+              />
+              <div class="property-note">初始状态：画布宽度自动铺满编辑区，缩放比例 = （编辑区最左侧到右侧滚动条的宽度） / 画布宽度</div>
+            </div>
+            <div class="property-item">
+              <label>缩放操作:</label>
+              <div class="zoom-buttons">
+                <button @click="zoomCanvas(0.1)">放大</button>
+                <button @click="zoomCanvas(-0.1)">缩小</button>
+                <button @click="canvasScale = 0.3">重置</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右侧设计区 -->
+      <div class="design-area">
+        <div class="ruler-container">
+          <!-- 左上角空白区域 -->
+          <div class="ruler-corner"></div>
+          
+          <!-- 水平标尺 -->
+          <div class="horizontal-ruler">
+            <!-- 刻度线和标签 -->
+            <div 
+              v-for="tick in horizontalTicks" 
+              :key="`h-${tick}`"
+              class="horizontal-tick"
+              :style="{ left: `${tick}px` }"
+            >
+              <!-- 刻度线 -->
+              <div v-if="tick % 50 !== 0" class="tick-mark"></div>
+              <!-- 刻度值 -->
+              <div v-if="tick % 50 === 0" class="tick-label">{{ tick }}</div>
+            </div>
+            <!-- 鼠标指示线 -->
+            <div 
+              class="ruler-indicator" 
+              :style="{ left: `${mousePosition.x}px` }"
+            ></div>
+          </div>
+          
+          <!-- 垂直标尺 -->
+          <div class="vertical-ruler">
+            <div 
+              v-for="tick in verticalTicks" 
+              :key="`v-${tick}`"
+              class="vertical-tick"
+              :style="{ top: `${tick}px` }"
+            >
+              <!-- 刻度值 -->
+              <div v-if="tick % 50 === 0" class="tick-label">{{ tick }}</div>
+              <!-- 刻度线 -->
+              <div v-if="tick % 50 !== 0" class="tick-mark"></div>
+            </div>
+            <!-- 鼠标指示线 -->
+            <div 
+              class="ruler-indicator" 
+              :style="{ top: `${mousePosition.y}px` }"
+            ></div>
+          </div>
+          
+          <!-- 编辑区 -->
+          <div class="canvas" ref="canvas" @mousedown="handleCanvasDragStart" @dragover="handleDragOver" @drop="handleDrop" @contextmenu="handleContextMenu" @wheel="handleWheel">
+            <!-- 鼠标指示线 -->
+            <div 
+              class="canvas-indicator horizontal-indicator" 
+              :style="{ top: `${mousePosition.y}px` }"
+            ></div>
+            <div 
+              class="canvas-indicator vertical-indicator" 
+              :style="{ left: `${mousePosition.x}px` }"
+            ></div>
+            
+            <!-- 选择框 -->
+            <div 
+              v-if="selectMode && selectionBox.isActive" 
+              class="selection-box"
+              :style="{
+                position: 'absolute',
+                left: `${selectionBox.startX}px`,
+                top: `${selectionBox.startY}px`,
+                width: `${Math.abs(selectionBox.width)}px`,
+                height: `${Math.abs(selectionBox.height)}px`,
+                border: '1px dashed #006400',
+                backgroundColor: 'rgba(0, 100, 0, 0.1)',
+                pointerEvents: 'none',
+                zIndex: 100,
+                transform: selectionBox.width < 0 || selectionBox.height < 0 ? 'scale(-1, -1)' : 'none',
+                transformOrigin: 'top left'
+              }"
+            ></div>
+            
+            <!-- 画布 -->
+            <div class="canvas-area" :style="canvasStyle">
+              
+              <!-- 磁吸贴靠指示线 -->
+              <div 
+                v-if="snapState.isSnapped && dragState.isDragging && dragState.currentElement" 
+                class="snap-indicator"
+              >
+                <!-- 水平参考线 -->
+                <div 
+                  v-if="snapState.snapType === 'top' || snapState.snapType === 'bottom' || snapState.snapType === 'center'"
+                  class="snap-line horizontal-line"
+                  :style="{
+                    top: `${snapState.snapType === 'top' ? dragState.currentElement.y : 
+                           snapState.snapType === 'bottom' ? dragState.currentElement.y + dragState.currentElement.size * 2.5 : 
+                           dragState.currentElement.y + (dragState.currentElement.size * 2.5) / 2}px`,
+                    left: `${snapState.snapElementId ? getSnapLinePosition(snapState.snapElementId, 'left') : 0}px`,
+                    width: `${snapState.snapElementId ? getSnapLineLength(snapState.snapElementId, 'horizontal') : 200}px`
+                  }"
+                ></div>
+                
+                <!-- 垂直参考线 -->
+                <div 
+                  v-if="snapState.snapType === 'left' || snapState.snapType === 'right' || snapState.snapType === 'center'"
+                  class="snap-line vertical-line"
+                  :style="{
+                    left: `${snapState.snapType === 'left' ? dragState.currentElement.x : 
+                           snapState.snapType === 'right' ? dragState.currentElement.x + dragState.currentElement.size * 2.5 : 
+                           dragState.currentElement.x + (dragState.currentElement.size * 2.5) / 2}px`,
+                    top: `${snapState.snapElementId ? getSnapLinePosition(snapState.snapElementId, 'top') : 0}px`,
+                    height: `${snapState.snapElementId ? getSnapLineLength(snapState.snapElementId, 'vertical') : 200}px`
+                  }"
+                ></div>
+              </div>
+              
+              <!-- 文字元素 -->
+              <template v-for="elementGroup in characters" :key="elementGroup.id">
+                <div
+                  v-for="char in elementGroup.chars"
+                  :key="char.id"
+                  class="character-container"
+                  :style="getContainerStyle(char)"
+                  @click="handleClick(char, $event)"
+                  @mousedown="handleMouseDown(char, $event)"
+                >
+                  <div class="character-content-wrapper">
+                    <!-- 拼音格 -->
+                    <div v-if="char.showPinyinGrid" class="pinyin-grid-container">
+                      <div class="pinyin-grid">
+                        <div class="pinyin-text" v-if="char.pinyin">{{ char.pinyin }}</div>
+                        <div class="pinyin-line"></div>
+                        <div class="pinyin-line"></div>
+                      </div>
+                    </div>
+                    <!-- 无拼音格时的拼音显示 -->
+                    <div v-else-if="char.pinyin" class="pinyin-text-container">
+                      <div class="pinyin-text">{{ char.pinyin }}</div>
+                    </div>
+                    <!-- 辅助格线和文字内容 -->
+                    <div class="grid-and-text-container">
+                      <!-- 格线容器 -->
+                      <div v-if="char.gridType !== '无'" class="grid-container">
+                        <div v-if="char.gridType === '方格'">
+                          <div class="grid-rect outer-rect"></div>
+                        </div>
+                        <div v-else-if="char.gridType === '田字格'">
+                          <div class="grid-rect outer-rect"></div>
+                          <div class="grid-line horizontal-line middle-line"></div>
+                          <div class="grid-line vertical-line middle-line"></div>
+                        </div>
+                        <div v-else-if="char.gridType === '米字格'">
+                          <div class="grid-container">
+                            <div class="grid-rect outer-rect"></div>
+                            <div class="grid-line horizontal-line middle-line"></div>
+                            <div class="grid-line vertical-line middle-line"></div>
+                            <div class="grid-line diagonal-line-1"></div>
+                            <div class="grid-line diagonal-line-2"></div>
+                          </div>
+                        </div>
+                        <div v-else-if="char.gridType === '椭圆米字格'">
+                          <div class="grid-rect outer-rect"></div>
+                          <div class="grid-line horizontal-line middle-line"></div>
+                          <div class="grid-line vertical-line middle-line"></div>
+                          <div class="grid-line diagonal-line diagonal-1"></div>
+                          <div class="grid-line diagonal-line diagonal-2"></div>
+                          <div class="grid-ellipse"></div>
+                        </div>
+                        <div v-else-if="char.gridType === '回宫格'">
+                          <div class="grid-rect outer-rect"></div>
+                          <div class="grid-rect inner-rect"></div>
+                        </div>
+                      </div>
+                      <!-- 文字内容 -->
+                      <div class="character-content" :style="getCharacterStyle(char)">
+                        {{ char.text }}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </div>
+            
+            <!-- 右键菜单 -->
+            <div 
+              v-if="contextMenu.visible" 
+              class="context-menu"
+              :style="{
+                left: `${contextMenu.x}px`,
+                top: `${contextMenu.y}px`
+              }"
+            >
+              <div class="context-menu-item" @click="copyFromContextMenu">
+                复制 (Ctrl+C)
+              </div>
+              <div class="context-menu-item" @click="pasteFromContextMenu" :disabled="copiedElements.length === 0">
+                粘贴 (Ctrl+V)
+              </div>
+              <div class="context-menu-item" @click="deleteFromContextMenu" :disabled="!selectedElement && selectedElements.length === 0">
+                删除 (Delete)
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style>
+/* 全局样式重置 */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+</style>
+
+<style scoped>
+.app-container {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: #f5f5f5;
+  overflow: hidden;
+}
+
+.toolbar {
+  height: 56px;
+  background: linear-gradient(135deg, #2c3e50 0%, #34495e 100%);
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  box-shadow: 0 3px 5px rgba(0, 0, 0, 0.1);
+  border-bottom: 2px solid #3498db;
+  transition: all 0.3s ease;
+}
+
+.toolbar h1 {
+  font-size: 20px;
+  margin: 0;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+.toolbar-buttons {
+  display: flex;
+  gap: 10px;
+}
+
+.toolbar-buttons button {
+  padding: 8px 16px;
+  border: none;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #3498db 0%, #2980b9 100%);
+  color: white;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+  transition: all 0.3s ease;
+  box-shadow: 0 2px 4px rgba(52, 152, 219, 0.3);
+  position: relative;
+  overflow: hidden;
+}
+
+.toolbar-buttons button::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
+  transition: left 0.5s ease;
+}
+
+.toolbar-buttons button:hover::before {
+  left: 100%;
+}
+
+.toolbar-buttons button:hover {
+  background: linear-gradient(135deg, #2980b9 0%, #1f618d 100%);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 8px rgba(52, 152, 219, 0.4);
+}
+
+.toolbar-buttons button:active {
+  transform: translateY(0);
+  box-shadow: 0 2px 4px rgba(52, 152, 219, 0.3);
+}
+
+.toolbar-buttons button:disabled {
+  background: linear-gradient(135deg, #bdc3c7 0%, #95a5a6 100%);
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.toolbar-buttons button:disabled::before {
+  display: none;
+}
+
+.toolbar-buttons button.active {
+  background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%);
+  box-shadow: 0 4px 8px rgba(231, 76, 60, 0.4);
+  font-weight: 600;
+}
+
+.toolbar-buttons button.active:hover {
+  background: linear-gradient(135deg, #c0392b 0%, #a93226 100%);
+  box-shadow: 0 6px 12px rgba(231, 76, 60, 0.5);
+}
+
+.main-content {
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  gap: 0;
+}
+
+.design-area {
+  flex: 1;
+  padding: 0;
+  overflow: hidden;
+  margin: 0;
+  background-color: #f5f5f5;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.ruler-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  min-width: 1200px;
+  min-height: 900px;
+}
+
+.ruler-container .horizontal-ruler {
+  position: absolute;
+  top: 0;
+  left: 20px;
+}
+
+.ruler-container .vertical-ruler {
+  position: absolute;
+  top: 20px;
+  left: 0;
+}
+
+.ruler-corner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 20px;
+  height: 20px;
+  background-color: #ddd;
+  border: 1px solid #ccc;
+  border-bottom: none;
+  border-right: none;
+  z-index: 10;
+}
+
+.horizontal-ruler {
+  position: relative;
+  top: 0;
+  left: 20px;
+  height: 20px;
+  width: calc(100% - 20px);
+  border-top: none;
+  border-left: none;
+  border-right: 1px solid #ccc;
+  border-bottom: 1px solid #ccc;
+  z-index: 5;
+  background-color: #f0f0f0;
+}
+
+.vertical-ruler {
+  position: relative;
+  top: 20px;
+  left: 0;
+  width: 20px;
+  height: calc(100% - 20px);
+  border-left: none;
+  border-top: none;
+  border-right: 1px solid #ccc;
+  border-bottom: 1px solid #ccc;
+  z-index: 5;
+  background-color: #f0f0f0;
+}
+
+.canvas {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  width: calc(100% - 20px);
+  height: calc(100% - 20px);
+  background-color: #333;
+  box-shadow: 0 0 10px rgba(0,0,0,0.1);
+  border: 1px solid #555;
+  z-index: 1;
+  overflow: auto;
+}
+
+.canvas-area {
+  position: relative;
+  margin: 0 auto;
+  z-index: 2;
+}
+
+.horizontal-tick {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 20px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translateX(-10px);
+}
+
+.vertical-tick {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 20px;
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: flex-end;
+  transform: translateY(-20px);
+}
+
+/* 重置所有刻度线样式 */
+.tick-mark {
+  background-color: #666 !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+/* 水平刻度线样式 */
+.horizontal-ruler .horizontal-tick .tick-mark {
+  width: 0.5px !important;
+  height: 6px !important;
+  background-color: #666 !important;
+  margin-top: auto !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* 垂直刻度线样式 */
+.vertical-ruler .vertical-tick .tick-mark {
+  width: 6px !important;
+  height: 0.5px !important;
+  background-color: #666 !important;
+  margin-left: auto !important;
+  margin-top: auto !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  display: block !important;
+}
+
+/* .vertical-tick .tick-mark.major-tick {
+  width: 5px;
+  height: 2px;
+  margin-left: 3px;
+} */
+
+.tick-label {
+  font-size: 8px;
+  color: #666;
+  text-align: center;
+}
+
+.horizontal-tick .tick-label {
+  font-size: 8px;
+  color: #333;
+  text-align: center;
+  width: 20px;
+  position: absolute;
+  top: 2px;
+  text-align: center;
+}
+
+.vertical-tick .tick-label {
+  font-size: 8px;
+  color: #333;
+  text-align: right;
+  position: absolute;
+  top: 6px;
+  right: 5px;
+  width: 20px;
+  text-align: right;
+  padding: 1px 0;
+  z-index: 1;
+}
+
+.ruler-indicator {
+  position: absolute;
+  background-color: #ff0000;
+  z-index: 10;
+}
+
+.horizontal-ruler .ruler-indicator {
+  width: 1px;
+  height: 100%;
+}
+
+.vertical-ruler .ruler-indicator {
+  width: 100%;
+  height: 1px;
+}
+
+.canvas-indicator {
+  position: absolute;
+  background-color: rgba(255, 0, 0, 0.3);
+  z-index: 5;
+  pointer-events: none;
+}
+
+.horizontal-indicator {
+  width: 100%;
+  height: 1px;
+}
+
+.vertical-indicator {
+  width: 1px;
+  height: 100%;
+}
+
+.left-panel-container {
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border-right: 1px solid #ddd;
+}
+
+.component-library-panel {
+  background-color: white;
+  padding: 20px;
+  border-bottom: 1px solid #ddd;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.component-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 15px;
+}
+
+.component-item {
+  display: flex;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid #e0e0e0;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  background-color: #f9f9f9;
+  height: 60px;
+}
+
+.component-item:hover {
+  background-color: #f0f8ff;
+  border-color: #3498db;
+  transform: translateY(-1px);
+  box-shadow: 0 2px 4px rgba(52, 152, 219, 0.2);
+}
+
+.component-icon {
+  font-size: 18px;
+  margin-right: 10px;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #006400;
+  position: relative;
+}
+
+.component-icon::before,
+.component-icon::after {
+  content: '';
+  position: absolute;
+  background-color: #006400;
+}
+
+.component-icon::before {
+  width: 100%;
+  height: 1px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.component-icon::after {
+  width: 1px;
+  height: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.component-info {
+  flex: 1;
+}
+
+.component-name {
+  font-weight: 600;
+  font-size: 14px;
+  margin-bottom: 4px;
+  color: #333;
+}
+
+.component-description {
+  font-size: 12px;
+  color: #666;
+  line-height: 1.3;
+}
+
+.property-panel {
+  background-color: white;
+  padding: 20px;
+  overflow-y: auto;
+  flex: 1;
+  border-top: none;
+  border-bottom: none;
+}
+
+.property-panel h3 {
+  margin-top: 0;
+  margin-bottom: 5px;
+  font-size: 16px;
+  color: #333;
+}
+
+.property-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.property-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.property-item label {
+  font-size: 14px;
+  color: #666;
+  text-align: left;
+}
+
+.property-item input,
+.property-item select {
+  padding: 8px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.batch-input-textarea {
+  padding: 8px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 14px;
+  resize: vertical;
+  min-height: 72px; /* 普通输入框高度的三倍 */
+  font-family: inherit;
+}
+
+.batch-input-button {
+  margin-top: 8px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 4px;
+  background-color: #3498db;
+  color: white;
+  cursor: pointer;
+  font-size: 12px;
+  transition: background-color 0.3s ease;
+}
+
+.batch-input-button:hover {
+  background-color: #2980b9;
+}
+
+.zoom-buttons {
+  display: flex;
+  gap: 5px;
+  margin-top: 5px;
+}
+
+.zoom-buttons button {
+  padding: 5px 10px;
+  border: none;
+  border-radius: 4px;
+  background-color: #3498db;
+  color: white;
+  cursor: pointer;
+  font-size: 12px;
+  transition: background-color 0.3s ease;
+}
+
+.zoom-buttons button:hover {
+  background-color: #2980b9;
+}
+
+.property-note {
+  font-size: 12px;
+  color: #666;
+  margin-top: 4px;
+  line-height: 1.3;
+  font-style: italic;
+}
+
+.no-selection {
+  color: #999;
+  font-style: italic;
+  margin-top: 20px;
+}
+
+/* 辅助格线样式 */
+.character-container {
+  position: relative;
+}
+
+.grid-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.grid-line {
+  position: absolute;
+  background-color: #006400;
+  opacity: 0.7;
+}
+
+.horizontal-line {
+  width: 100%;
+  height: 1px;
+}
+
+.vertical-line {
+  width: 1px;
+  height: 100%;
+}
+
+.middle-line {
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.horizontal-line.middle-line {
+  top: 50%;
+  left: 0;
+  transform: translateY(-50%);
+}
+
+.vertical-line.middle-line {
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* 米字格对角线样式 */
+.diagonal-line-1 {
+  position: absolute;
+  width: 141.4%;
+  height: 1px;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(45deg);
+  background-color: #006400;
+  opacity: 0.7;
+}
+
+.diagonal-line-2 {
+  position: absolute;
+  width: 141.4%;
+  height: 1px;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-45deg);
+  background-color: #006400;
+  opacity: 0.7;
+}
+
+.top-line {
+  top: 20%;
+  left: 0;
+}
+
+.bottom-line {
+  bottom: 20%;
+  left: 0;
+}
+
+.left-line {
+  left: 20%;
+  top: 0;
+}
+
+.right-line {
+  right: 20%;
+  top: 0;
+}
+
+.diagonal-1 {
+  transform: rotate(45deg);
+}
+
+.diagonal-2 {
+  transform: rotate(-45deg);
+}
+
+.grid-rect {
+  position: absolute;
+  border: 1px solid #006400;
+  opacity: 0.7;
+}
+
+.inner-rect {
+  top: 30%;
+  left: 30%;
+  width: 40%;
+  height: 40%;
+}
+
+.outer-rect {
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-width: 2px;
+}
+
+.grid-ellipse {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 80%;
+  height: 80%;
+  border: 1px solid #006400;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  opacity: 0.7;
+}
+
+/* 拼音格样式 */
+.pinyin-grid-container {
+  position: absolute;
+  top: -35px;
+  left: 0;
+  width: 100%;
+  height: 28px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.pinyin-grid {
+  width: 100%;
+  height: 100%;
+  border: 1px solid #006400;
+  opacity: 0.7;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pinyin-text {
+  position: absolute;
+  font-size: 16px;
+  font-family: Arial, sans-serif;
+  text-align: center;
+  z-index: 1;
+  color: rgba(255, 0, 0, 0.6);
+  line-height: 1;
+}
+
+.pinyin-line {
+  position: absolute;
+  width: 100%;
+  height: 1px;
+  background-color: #006400;
+  opacity: 0.7;
+  box-sizing: border-box;
+  z-index: 0;
+}
+
+.pinyin-grid .pinyin-line:nth-child(2) {
+  top: 33.33%;
+}
+
+.pinyin-grid .pinyin-line:nth-child(3) {
+  top: 66.67%;
+}
+
+/* 当没有拼音文本时的线条位置 */
+.pinyin-grid:not(:has(.pinyin-text)) .pinyin-line:nth-child(1) {
+  top: 33.33%;
+}
+
+.pinyin-grid:not(:has(.pinyin-text)) .pinyin-line:nth-child(2) {
+  top: 66.67%;
+}
+
+/* 无拼音格时的拼音文本容器 */
+.pinyin-text-container {
+  position: absolute;
+  top: -35px;
+  left: 0;
+  width: 100%;
+  height: 28px;
+  z-index: 2;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.character-content-wrapper {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.grid-and-text-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.grid-container {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.character-content {
+  position: relative;
+  z-index: 1;
+  text-align: center;
+  font-weight: 600;
+}
+
+/* 磁吸贴靠指示线样式 */
+.snap-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.snap-line {
+  position: absolute;
+  background-color: #00ff00;
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+.snap-line.horizontal-line {
+  height: 1px;
+  background-image: repeating-linear-gradient(90deg, #00ff00, #00ff00 5px, transparent 5px, transparent 10px);
+}
+
+.snap-line.vertical-line {
+  width: 1px;
+  background-image: repeating-linear-gradient(0deg, #00ff00, #00ff00 5px, transparent 5px, transparent 10px);
+}
+
+/* 选择框样式 */
+.selection-box {
+  position: absolute;
+  border: 1px dashed #006400;
+  background-color: rgba(0, 100, 0, 0.1);
+  pointer-events: none;
+  z-index: 100;
+}
+
+/* 右键菜单样式 */
+.context-menu {
+  position: fixed;
+  background-color: white;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+  z-index: 1000;
+  min-width: 120px;
+  overflow: hidden;
+}
+
+.context-menu-item {
+  padding: 8px 12px;
+  cursor: pointer;
+  transition: background-color 0.3s ease;
+  font-size: 14px;
+}
+
+.context-menu-item:hover {
+  background-color: #f5f5f5;
+}
+
+.context-menu-item:disabled {
+  color: #ccc;
+  cursor: not-allowed;
+}
+
+.context-menu-item:disabled:hover {
+  background-color: transparent;
+}
+</style>
