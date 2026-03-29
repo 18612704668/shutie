@@ -45,7 +45,7 @@ const componentLibrary = ref([
       font: '楷体',
       size: 70,
       color: '#FF0000',
-      opacity: 70,
+      opacity: 50,
       gridType: '田字格',
       showPinyinGrid: true,
       autoFillPinyin: true,
@@ -140,13 +140,7 @@ const mousePosition = ref({
 // 画布引用
 const canvas = ref(null)
 
-// 画布位置
-const canvasRect = ref({
-  left: 0,
-  top: 0,
-  width: 1200,
-  height: 900
-})
+
 
 // 画布设置
 const canvasSize = ref({
@@ -357,7 +351,7 @@ const updateTraceCharProperty = (elementGroup, property, value) => {
           char.x = firstChar.x + i * charWidth
           char.y = firstChar.y
           char.color = (i - 1) < value ? '#FF0000' : 'transparent'
-          char.opacity = (i - 1) < value ? 70 : 100
+          char.opacity = (i - 1) < value ? (firstChar.traceOpacity || 70) : 100
           char.text = (i - 1) < value ? firstChar.text : ''
         }
       }
@@ -378,7 +372,7 @@ const updateTraceCharProperty = (elementGroup, property, value) => {
             showPinyinGrid: false,
             showStrokeOrder: false,
             color: i < value ? '#FF0000' : 'transparent',
-            opacity: i < value ? 70 : 100,
+            opacity: i < value ? (firstChar.traceOpacity || 70) : 100,
             text: i < value ? firstChar.text : '',
             pinyin: '',
             componentType: componentTypes.SINGLE_CHAR
@@ -450,7 +444,7 @@ const updateTraceCharProperty = (elementGroup, property, value) => {
             showPinyinGrid: false,
             showStrokeOrder: false,
             color: i < firstChar.traceCount ? '#FF0000' : 'transparent',
-            opacity: i < firstChar.traceCount ? 70 : 100,
+            opacity: i < firstChar.traceCount ? (firstChar.traceOpacity || 70) : 100,
             text: i < firstChar.traceCount ? firstChar.text : '',
             pinyin: '',
             componentType: componentTypes.SINGLE_CHAR
@@ -462,11 +456,12 @@ const updateTraceCharProperty = (elementGroup, property, value) => {
         selectedElement.value = elementGroup.chars[0]
         selectedElements.value = elementGroup.chars
       } else {
-        // 更新现有元素的位置
+        // 更新现有元素的位置和透明度
         for (let i = 0; i < elementGroup.chars.length; i++) {
           const char = elementGroup.chars[i]
           if (i > 0) {
             char.x = firstChar.x + i * gridCharWidth
+            char.opacity = (i - 1) < firstChar.traceCount ? (firstChar.traceOpacity || 70) : 100
           }
         }
       }
@@ -513,19 +508,42 @@ const updateTraceCharProperty = (elementGroup, property, value) => {
       break
       
     case 'color':
-    case 'opacity':
-      // 更新属性
-      firstChar[property] = value
+      // 示例字始终保持黑色，描红字始终保持红色
+      // 这里我们不更新firstChar的color属性，因为它应该始终是黑色
+      
+      // 确保第一个字符始终是黑色
+      firstChar.color = '#000000'
       
       // 更新现有元素的属性
       for (let i = 0; i < elementGroup.chars.length; i++) {
         const char = elementGroup.chars[i]
         if (i === 0) {
-          char[property] = value
+          // 示例字始终保持黑色
+          char.color = '#000000'
         } else {
-          // 描红文字保持红色，透明度70%
+          // 描红文字保持红色
           char.color = i - 1 < firstChar.traceCount ? '#FF0000' : 'transparent'
-          char.opacity = i - 1 < firstChar.traceCount ? 70 : 100
+        }
+      }
+      break
+      
+    case 'opacity':
+      // 示例字始终保持100%透明度，描红字使用用户设置的透明度
+      // 存储用户设置的透明度值，用于描红字
+      firstChar.traceOpacity = value
+      
+      // 确保第一个字符始终是100%透明度
+      firstChar.opacity = 100
+      
+      // 更新现有元素的属性
+      for (let i = 0; i < elementGroup.chars.length; i++) {
+        const char = elementGroup.chars[i]
+        if (i === 0) {
+          // 示例字始终保持100%透明度
+          char.opacity = 100
+        } else {
+          // 描红文字使用用户设置的透明度
+          char.opacity = i - 1 < firstChar.traceCount ? firstChar.traceOpacity : 100
         }
       }
       
@@ -555,6 +573,22 @@ const updateProperty = (property, value) => {
   if (selectedElement.value) {
     // 记录历史
     recordHistory()
+    
+    // 对于位置属性，限制到千分位
+    if (property === 'x' || property === 'y') {
+      value = parseFloat(value.toFixed(3))
+    }
+    
+    // 对于描红组件的透明度属性，特殊处理
+    if (property === 'opacity' && selectedElement.value.componentType === componentTypes.TRACE_CHAR) {
+      // 存储描红字的透明度设置
+      selectedElement.value.traceOpacity = value
+    } else if (property === 'color' && selectedElement.value.componentType === componentTypes.TRACE_CHAR) {
+      // 对于描红组件的颜色属性，我们不更新selectedElement的color，因为描红字始终是红色
+    } else {
+      // 直接更新selectedElement中的值，确保输入框显示正确
+      selectedElement.value[property] = value
+    }
     
     // 找到包含选中字符的元素组
     characters.value.forEach(elementGroup => {
@@ -594,7 +628,8 @@ const addComponentFromLibrary = (componentId, x = 100, y = 200) => {
         isFirst: true,
         totalWidth: totalWidth, // 存储总宽度，用于计算笔顺栏位置
         color: '#000000', // 首个文字元素颜色设置为黑色
-        opacity: 100 // 透明度100%
+        opacity: 100, // 透明度100%
+        traceOpacity: component.defaultProps.opacity // 存储描红字的透明度设置
       }
       
       // 如果启用了自动填充拼音，填充拼音
@@ -616,7 +651,7 @@ const addComponentFromLibrary = (componentId, x = 100, y = 200) => {
           showPinyinGrid: false, // 后续文字不显示拼音格
           showStrokeOrder: false, // 后续文字不显示笔顺栏
           color: i < component.defaultProps.traceCount ? '#FF0000' : 'transparent', // 超出描红数量的文字元素使用透明色
-          opacity: i < component.defaultProps.traceCount ? 70 : 100, // 超出描红数量的文字元素使用100%透明度
+          opacity: i < component.defaultProps.traceCount ? component.defaultProps.opacity : 100, // 超出描红数量的文字元素使用100%透明度
           text: i < component.defaultProps.traceCount ? component.defaultProps.text : '', // 超出描红数量的文字元素使用空文本
           pinyin: '' // 后续文字不显示拼音
         }
@@ -798,7 +833,7 @@ const handleTraceCharBatchInput = (text, baseX, baseY, sourceElement) => {
   // 描红组件模式：为每个文字创建一个描红组件
   const pinyinGridHeight = sourceElement.size * 2.5 * 0.4 // 拼音格高度为文字辅助框线高度的40%
   const charHeight = sourceElement.size * 2.5 + pinyinGridHeight + 10 // 增加高度以容纳拼音格和笔顺栏
-  const verticalSpacing = sourceElement.size * 1.5 // 垂直间距，设置为字体大小的1.5倍
+  const verticalSpacing = sourceElement.size * 1.5 * 0.3 // 垂直间距，降低70%，设置为字体大小的1.5倍的30%
   const totalRowHeight = charHeight + verticalSpacing // 每行总高度（包括间距）
 
   for (let i = 0; i < text.length; i++) {
@@ -818,6 +853,7 @@ const handleTraceCharBatchInput = (text, baseX, baseY, sourceElement) => {
       size: sourceElement.size,
       color: '#000000', // 首个文字元素颜色设置为黑色
       opacity: 100, // 透明度100%
+      traceOpacity: sourceElement.traceOpacity || sourceElement.opacity || 50, // 存储描红字的透明度设置，优先使用traceOpacity
       x: baseX, // 左对齐
       y: baseY + (i * totalRowHeight), // 每个描红组件向下偏移，增加垂直间距
       gridType: sourceElement.gridType,
@@ -846,7 +882,7 @@ const handleTraceCharBatchInput = (text, baseX, baseY, sourceElement) => {
         font: sourceElement.font,
         size: sourceElement.size,
         color: j < firstChar.traceCount ? '#FF0000' : 'transparent',
-        opacity: j < firstChar.traceCount ? 70 : 100,
+        opacity: j < firstChar.traceCount ? firstChar.traceOpacity : 100,
         x: firstChar.x + (j + 1) * charWidth,
         y: firstChar.y,
         gridType: sourceElement.gridType,
@@ -1171,10 +1207,7 @@ const deleteFromContextMenu = () => {
   closeContextMenu()
 }
 
-// 添加新元素（默认添加单字组件）
-const addElement = () => {
-  addComponentFromLibrary('single-char')
-}
+
 
 // 删除选中元素
 const deleteElement = () => {
@@ -1262,13 +1295,8 @@ const hexToRgba = (hex, opacityPercent) => {
 const getCharacterStyle = (element) => {
   const containerHeight = element.size * 2.5; // 容器高度
   const fontSize = containerHeight * 0.8; // 字体高度占框线高度的80%
-  // 对于描红文字，强制使用70%的透明度
-  let opacity = 100;
-  if (element.componentType === componentTypes.SINGLE_CHAR && element.isFirst === false) {
-    opacity = 70;
-  } else {
-    opacity = element.opacity !== undefined ? element.opacity : 100;
-  }
+  // 使用元素的透明度设置
+  let opacity = element.opacity !== undefined ? element.opacity : 100;
   console.log(`getCharacterStyle: element.componentType = ${element.componentType}, element.isFirst = ${element.isFirst}, opacity = ${opacity}`);
   console.log(`getCharacterStyle: element.color = ${element.color}`);
   console.log(`getCharacterStyle: hexToRgba = ${hexToRgba(element.color, opacity)}`);
@@ -1868,6 +1896,7 @@ const handleTraceCharTextInput = (targetElementGroup, inputText, element) => {
       size: currentSize,
       color: '#000000', // 首个文字元素颜色设置为黑色
       opacity: 100, // 透明度100%
+      traceOpacity: element.traceOpacity || element.opacity || 50, // 存储描红字的透明度设置，优先使用traceOpacity
       x: currentX, // 左对齐
       y: currentY + (i * charHeight), // 每个描红组件向下偏移
       gridType: currentGridType,
@@ -1896,7 +1925,7 @@ const handleTraceCharTextInput = (targetElementGroup, inputText, element) => {
         font: currentFont,
         size: currentSize,
         color: j < firstChar.traceCount ? '#FF0000' : 'transparent',
-        opacity: j < firstChar.traceCount ? 70 : 100,
+        opacity: j < firstChar.traceCount ? firstChar.traceOpacity : 100,
         x: firstChar.x + (j + 1) * charWidth,
         y: firstChar.y,
         gridType: currentGridType,
@@ -1996,18 +2025,8 @@ const canvasToScreenY = (y) => {
   return y * canvasScale.value + canvasOffset.value.y
 }
 
-// 初始化画布位置
+// 初始化
 onMounted(() => {
-  if (canvas.value) {
-    const rect = canvas.value.getBoundingClientRect()
-    canvasRect.value = {
-      left: rect.left,
-      top: rect.top,
-      width: rect.width,
-      height: rect.height
-    }
-  }
-  
   // 全局绑定键盘事件
   document.addEventListener('keydown', handleKeyDown)
 })
@@ -2017,27 +2036,7 @@ onUnmounted(() => {
   document.removeEventListener('keydown', handleKeyDown)
 })
 
-// 获取参考线位置
-const getSnapLinePosition = (elementId, positionType) => {
-  // 查找被靠近的元素
-  for (const elementGroup of characters.value) {
-    for (const char of elementGroup.chars) {
-      if (char.id === elementId) {
-        if (positionType === 'left') {
-          return char.x + (char.size * 2.5) / 2 - 100; // 从元素中心向左延伸100px
-        } else if (positionType === 'top') {
-          return char.y + (char.size * 2.5) / 2 - 100; // 从元素中心向上延伸100px
-        }
-      }
-    }
-  }
-  return 0;
-}
 
-// 获取参考线长度
-const getSnapLineLength = (elementId, direction) => {
-  return 200; // 参考线长度为200px
-}
 
 // 填充拼音
 const fillPinyin = (element) => {
@@ -2384,14 +2383,16 @@ const verticalTicks = generateVerticalTicks()
                     @input="handleTextInput(selectedElement, $event)"
                   />
                 </div>
-                <div class="property-item">
+                <div class="property-item batch-input-container">
                   <label>批量输入:</label>
-                  <textarea 
-                    v-model="batchInputText"
-                    placeholder="输入多个文字，如：你好世界"
-                    class="batch-input-textarea"
-                  ></textarea>
-                  <button @click="handleBatchInput" class="batch-input-button">生成</button>
+                  <div class="batch-input-wrapper">
+                    <textarea 
+                      v-model="batchInputText"
+                      placeholder="输入多个文字，如：你好世界"
+                      class="batch-input-textarea"
+                    ></textarea>
+                    <button @click="handleBatchInput" class="batch-input-button">生成</button>
+                  </div>
                 </div>
                 <div class="property-item">
                   <label>字体:</label>
@@ -2416,16 +2417,16 @@ const verticalTicks = generateVerticalTicks()
                   <label>颜色:</label>
                   <input 
                     type="color" 
-                    v-model="selectedElement.color"
-                    @input="updateProperty('color', selectedElement.color)"
+                    :value="selectedElement.componentType === componentTypes.TRACE_CHAR ? '#FF0000' : selectedElement.color"
+                    @input="updateProperty('color', $event.target.value)"
                   />
                 </div>
                 <div class="property-item">
                   <label>透明度 (%):</label>
                   <input 
                     type="number" 
-                    v-model.number="selectedElement.opacity"
-                    @input="updateProperty('opacity', selectedElement.opacity)"
+                    :value="selectedElement.componentType === componentTypes.TRACE_CHAR ? (selectedElement.traceOpacity || 70) : selectedElement.opacity"
+                    @input="updateProperty('opacity', parseInt($event.target.value))"
                     min="0"
                     max="100"
                   />
@@ -2436,6 +2437,7 @@ const verticalTicks = generateVerticalTicks()
                     type="number" 
                     v-model.number="selectedElement.x"
                     @input="updateProperty('x', selectedElement.x)"
+                    step="0.001"
                   />
                 </div>
                 <div class="property-item">
@@ -2444,6 +2446,7 @@ const verticalTicks = generateVerticalTicks()
                     type="number" 
                     v-model.number="selectedElement.y"
                     @input="updateProperty('y', selectedElement.y)"
+                    step="0.001"
                   />
                 </div>
                 <div class="property-item">
@@ -2952,48 +2955,6 @@ body {
   background-color: #f0f0f0;
 }
 
-/* 磁吸贴靠指示线样式 */
-.snap-indicator {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 99;
-}
-
-.snap-line {
-  position: absolute;
-  background-color: #00ff00;
-  opacity: 0.6;
-  z-index: 100;
-}
-
-.snap-line.horizontal-line {
-  height: 1px;
-  background-image: repeating-linear-gradient(
-    to right,
-    #00ff00,
-    #00ff00 5px,
-    transparent 5px,
-    transparent 10px
-  );
-}
-
-.snap-line.vertical-line {
-  width: 1px;
-  background-image: repeating-linear-gradient(
-    to bottom,
-    #00ff00,
-    #00ff00 5px,
-    transparent 5px,
-    transparent 10px
-  );
-}
-
-
-
 /* 右键菜单样式 */
 .context-menu-separator {
   height: 1px;
@@ -3148,7 +3109,7 @@ body {
 }
 
 .left-panel-container {
-  width: 300px;
+  width: 320px;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -3161,6 +3122,16 @@ body {
   border-bottom: 1px solid #ddd;
   max-height: 200px;
   overflow-y: auto;
+}
+
+.component-library-panel h3,
+.property-panel h3 {
+  font-size: 14px;
+  margin-top: 0;
+  margin-bottom: 8px;
+  font-weight: 600;
+  color: #333;
+  line-height: 1.2;
 }
 
 /* Tab容器样式 */
@@ -3285,36 +3256,100 @@ body {
 }
 
 .property-panel h3 {
+  font-size: 14px;
   margin-top: 0;
-  margin-bottom: 5px;
-  font-size: 16px;
+  margin-bottom: 8px;
+  font-weight: 600;
   color: #333;
+  line-height: 1.2;
 }
 
 .property-group {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 4px;
 }
 
 .property-item {
   display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.property-item .property-note {
+  width: 100%;
+  margin-top: 4px;
+  margin-left: 0;
+  padding-left: 110px; /* 使用padding替代margin，确保文字正确对齐 */
+  box-sizing: border-box;
+}
+
+.property-item.batch-input-container {
   flex-direction: column;
-  gap: 3px;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.property-item.batch-input-container .batch-input-wrapper {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3.92px;
+}
+
+.property-item.batch-input-container textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.property-item.batch-input-container .batch-input-button {
+  align-self: center;
+  margin-top: 3.92px;
+  padding: 2.94px 5.88px;
+  background-color: #3498db;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 14px;
+  transition: background-color 0.3s ease;
+}
+
+.property-item.batch-input-container .batch-input-button:hover {
+  background-color: #2980b9;
 }
 
 .property-item label {
   font-size: 14px;
   color: #666;
   text-align: left;
+  min-width: 100px;
+  flex-shrink: 0;
 }
 
-.property-item input,
+.property-item input[type="text"],
+.property-item input[type="number"],
 .property-item select {
   padding: 8px;
   border: 1px solid #ddd;
   border-radius: 4px;
   font-size: 14px;
+  width: 150px;
+  min-width: 150px;
+  max-width: 150px;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.property-item input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  flex-shrink: 0;
+  text-align: left;
 }
 
 .batch-input-textarea {
@@ -3328,8 +3363,8 @@ body {
 }
 
 .batch-input-button {
-  margin-top: 8px;
-  padding: 6px 12px;
+  margin-top: 5.6px;
+  padding: 4.2px 8.4px;
   border: none;
   border-radius: 4px;
   background-color: #3498db;
@@ -3504,7 +3539,7 @@ body {
   top: 50%;
   left: 50%;
   width: 80%;
-  height: 80%;
+  height: 100%;
   border: 1px solid #006400;
   border-radius: 50%;
   transform: translate(-50%, -50%);
