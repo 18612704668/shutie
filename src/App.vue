@@ -124,6 +124,17 @@ const contextMenu = ref({
 // 当前选中的tab
 const activeTab = ref('properties')
 
+// PDF导出弹窗状态
+const pdfExportDialog = ref({
+  visible: false,
+  thumbnail: '',
+  filename: '亲育书帖',
+  quality: 60,
+  scale: 3,
+  compress: true,
+  tempContainer: null
+})
+
 // 操作历史记录
 const history = ref([])
 const historyIndex = ref(-1)
@@ -2204,8 +2215,8 @@ function renderFanningStrokes(target, strokes, height) {
     group.appendChild(path)
   })
 }
-// 导出为PDF
-const exportToPDF = () => {
+// 打开PDF导出弹窗
+const openPDFExportDialog = () => {
   try {
     // 找到画布元素
     const canvasElement = canvas.value
@@ -2261,49 +2272,113 @@ const exportToPDF = () => {
     tempContainer.appendChild(canvasClone)
     document.body.appendChild(tempContainer)
     
-    // 等待DOM更新
+    // 保存临时容器引用
+    pdfExportDialog.value.tempContainer = tempContainer
+    
+    // 生成缩略图
     nextTick(() => {
-      // 使用html2canvas捕获临时容器
-      html2canvas(tempContainer, {
-        scale: 3, // 提高清晰度
-        useCORS: true,
-        logging: true,
-        letterRendering: true,
-        backgroundColor: '#ffffff',
-        allowTaint: true,
-        useExif: true
-      }).then((canvas) => {
-        // 创建PDF，使用与画布相同的尺寸
-        const pdf = new jsPDF({
-          unit: 'px',
-          format: [canvasSize.value.width, canvasSize.value.height],
-          orientation: canvasSize.value.width > canvasSize.value.height ? 'landscape' : 'portrait'
+      setTimeout(() => {
+        html2canvas(tempContainer, {
+          scale: 0.3, // 低分辨率用于缩略图
+          useCORS: true,
+          logging: false,
+          letterRendering: true,
+          backgroundColor: '#ffffff',
+          allowTaint: true,
+          windowWidth: canvasSize.value.width,
+          windowHeight: canvasSize.value.height
+        }).then((canvas) => {
+          // 生成缩略图
+          pdfExportDialog.value.thumbnail = canvas.toDataURL('image/jpeg', 0.7)
+          // 显示弹窗
+          pdfExportDialog.value.visible = true
+        }).catch((error) => {
+          console.error('Thumbnail generation error:', error)
+          alert('生成预览图时出错，请重试')
+          // 清理临时容器
+          if (tempContainer.parentNode) {
+            tempContainer.parentNode.removeChild(tempContainer)
+          }
+          pdfExportDialog.value.tempContainer = null
         })
-        
-        // 计算图像在PDF中的尺寸（1:1比例）
-        const imgWidth = canvasSize.value.width
-        const imgHeight = canvasSize.value.height
-        
-        // 添加图像到PDF
-        const imgData = canvas.toDataURL('image/png', 1.0) // 使用PNG格式以支持透明度
-        pdf.addImage(imgData, 'PNG', 0, 0, imgWidth, imgHeight)
-        
-        // 保存PDF
-        pdf.save('亲育书帖.pdf')
-      }).catch((error) => {
-        console.error('PDF export error:', error)
-        alert('导出PDF时出错，请重试')
-      }).finally(() => {
-        // 清理临时容器
-        if (tempContainer.parentNode) {
-          tempContainer.parentNode.removeChild(tempContainer)
-        }
-      })
+      }, 200)
     })
   } catch (error) {
+    console.error('PDF export dialog error:', error)
+    alert('打开导出对话框时出错，请重试')
+  }
+}
+
+// 关闭PDF导出弹窗
+const closePDFExportDialog = () => {
+  pdfExportDialog.value.visible = false
+  pdfExportDialog.value.thumbnail = ''
+  // 清理临时容器
+  if (pdfExportDialog.value.tempContainer && pdfExportDialog.value.tempContainer.parentNode) {
+    pdfExportDialog.value.tempContainer.parentNode.removeChild(pdfExportDialog.value.tempContainer)
+  }
+  pdfExportDialog.value.tempContainer = null
+}
+
+// 确认导出PDF
+const confirmExportPDF = () => {
+  const tempContainer = pdfExportDialog.value.tempContainer
+  if (!tempContainer) {
+    alert('预览数据已丢失，请重新打开导出对话框')
+    return
+  }
+  
+  const { filename, quality, scale, compress } = pdfExportDialog.value
+  
+  // 使用html2canvas捕获临时容器
+  html2canvas(tempContainer, {
+    scale: scale,
+    useCORS: true,
+    logging: false,
+    letterRendering: true,
+    backgroundColor: '#ffffff',
+    allowTaint: true,
+    useExif: true,
+    windowWidth: canvasSize.value.width,
+    windowHeight: canvasSize.value.height
+  }).then((canvas) => {
+    // 创建PDF
+    const pdf = new jsPDF({
+      unit: 'px',
+      format: [canvasSize.value.width, canvasSize.value.height],
+      orientation: canvasSize.value.width > canvasSize.value.height ? 'landscape' : 'portrait',
+      compress: compress
+    })
+    
+    // 计算图像在PDF中的尺寸
+    const imgWidth = canvasSize.value.width
+    const imgHeight = canvasSize.value.height
+    
+    // 使用canvas.toBlob获取压缩后的图像数据
+    canvas.toBlob((blob) => {
+      const reader = new FileReader()
+      reader.onloadend = function() {
+        const imgData = reader.result
+        // 添加图像到PDF
+        pdf.addImage(imgData, 'JPEG', 0, 0, imgWidth, imgHeight, undefined, compress ? 'FAST' : 'NONE')
+        
+        // 保存PDF
+        pdf.save(`${filename}.pdf`)
+        
+        // 关闭弹窗并清理
+        closePDFExportDialog()
+      }
+      reader.readAsDataURL(blob)
+    }, 'image/jpeg', quality / 100)
+  }).catch((error) => {
     console.error('PDF export error:', error)
     alert('导出PDF时出错，请重试')
-  }
+  })
+}
+
+// 导出为PDF（兼容旧版本，直接打开弹窗）
+const exportToPDF = () => {
+  openPDFExportDialog()
 }
 
 // 生成刻度数组
@@ -2769,6 +2844,83 @@ const verticalTicks = generateVerticalTicks()
 
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+    
+    <!-- PDF导出弹窗 -->
+    <div v-if="pdfExportDialog.visible" class="pdf-export-dialog-overlay" @click="closePDFExportDialog">
+      <div class="pdf-export-dialog" @click.stop>
+        <div class="pdf-export-dialog-header">
+          <h3>导出PDF</h3>
+          <button class="close-btn" @click="closePDFExportDialog">×</button>
+        </div>
+        
+        <div class="pdf-export-dialog-content">
+          <!-- 缩略图预览 -->
+          <div class="thumbnail-section">
+            <label>预览</label>
+            <div class="thumbnail-container">
+              <img v-if="pdfExportDialog.thumbnail" :src="pdfExportDialog.thumbnail" alt="PDF预览" />
+              <div v-else class="thumbnail-loading">生成预览中...</div>
+            </div>
+          </div>
+          
+          <!-- 导出设置 -->
+          <div class="export-settings">
+            <div class="setting-item">
+              <label>文件名</label>
+              <input 
+                type="text" 
+                v-model="pdfExportDialog.filename" 
+                placeholder="输入文件名"
+              />
+            </div>
+            
+            <div class="setting-item">
+              <label>图像质量 ({{ pdfExportDialog.quality }}%)</label>
+              <input 
+                type="range" 
+                v-model.number="pdfExportDialog.quality" 
+                min="30" 
+                max="100" 
+                step="5"
+              />
+              <div class="quality-hint">
+                <span>小文件</span>
+                <span>高质量</span>
+              </div>
+            </div>
+            
+            <div class="setting-item">
+              <label>分辨率缩放 ({{ pdfExportDialog.scale }}x)</label>
+              <input 
+                type="range" 
+                v-model.number="pdfExportDialog.scale" 
+                min="1" 
+                max="4" 
+                step="0.5"
+              />
+              <div class="scale-hint">
+                <span>低分辨率</span>
+                <span>高分辨率</span>
+              </div>
+            </div>
+            
+            <div class="setting-item checkbox-item">
+              <label>
+                <input type="checkbox" v-model="pdfExportDialog.compress" />
+                启用PDF压缩
+              </label>
+            </div>
+          </div>
+        </div>
+        
+        <div class="pdf-export-dialog-footer">
+          <button class="btn-cancel" @click="closePDFExportDialog">取消</button>
+          <button class="btn-export" @click="confirmExportPDF" :disabled="!pdfExportDialog.thumbnail">
+            导出PDF
+          </button>
         </div>
       </div>
     </div>
@@ -3431,7 +3583,7 @@ body {
 .grid-line {
   position: absolute;
   background-color: #006400;
-  opacity: 0.7;
+  opacity: 0.9;
 }
 
 .horizontal-line {
@@ -3471,7 +3623,7 @@ body {
   left: 50%;
   transform: translate(-50%, -50%) rotate(45deg);
   background-color: #006400;
-  opacity: 0.7;
+  opacity: 0.9;
 }
 
 .diagonal-line-2 {
@@ -3482,7 +3634,7 @@ body {
   left: 50%;
   transform: translate(-50%, -50%) rotate(-45deg);
   background-color: #006400;
-  opacity: 0.7;
+  opacity: 0.9;
 }
 
 .top-line {
@@ -3516,7 +3668,7 @@ body {
 .grid-rect {
   position: absolute;
   border: 1px solid #006400;
-  opacity: 0.7;
+  opacity: 0.9;
 }
 
 .inner-rect {
@@ -3543,7 +3695,7 @@ body {
   border: 1px solid #006400;
   border-radius: 50%;
   transform: translate(-50%, -50%);
-  opacity: 0.7;
+  opacity: 0.9;
 }
 
 /* 描红组件头部容器 */
@@ -3577,7 +3729,7 @@ body {
   width: 100%;
   height: 100%;
   border: 1px solid #006400;
-  opacity: 0.8;
+  opacity: 0.9;
   position: relative;
   display: flex;
   align-items: center;
@@ -3620,7 +3772,7 @@ body {
   width: 100%;
   height: 1px;
   background-color: #006400;
-  opacity: 0.7;
+  opacity: 0.9;
   box-sizing: border-box;
   z-index: 0;
 }
@@ -3761,5 +3913,205 @@ body {
 
 .context-menu-item:disabled:hover {
   background-color: transparent;
+}
+
+/* PDF导出弹窗样式 */
+.pdf-export-dialog-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2000;
+}
+
+.pdf-export-dialog {
+  background-color: white;
+  border-radius: 8px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+  width: 500px;
+  max-width: 90vw;
+  max-height: 90vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.pdf-export-dialog-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 20px;
+  border-bottom: 1px solid #e0e0e0;
+  background-color: #f8f9fa;
+}
+
+.pdf-export-dialog-header h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: #333;
+}
+
+.pdf-export-dialog-header .close-btn {
+  background: none;
+  border: none;
+  font-size: 24px;
+  color: #666;
+  cursor: pointer;
+  padding: 0;
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  transition: background-color 0.2s;
+}
+
+.pdf-export-dialog-header .close-btn:hover {
+  background-color: #e0e0e0;
+}
+
+.pdf-export-dialog-content {
+  padding: 20px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.thumbnail-section {
+  margin-bottom: 20px;
+}
+
+.thumbnail-section label {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  color: #333;
+  margin-bottom: 8px;
+}
+
+.thumbnail-container {
+  width: 100%;
+  height: 200px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #f5f5f5;
+}
+
+.thumbnail-container img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.thumbnail-loading {
+  color: #666;
+  font-size: 14px;
+}
+
+.export-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.setting-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.setting-item label {
+  font-size: 14px;
+  font-weight: 500;
+  color: #333;
+}
+
+.setting-item input[type="text"] {
+  padding: 8px 12px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 14px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.setting-item input[type="range"] {
+  width: 100%;
+  cursor: pointer;
+}
+
+.quality-hint,
+.scale-hint {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #666;
+}
+
+.checkbox-item label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.checkbox-item input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+}
+
+.pdf-export-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 16px 20px;
+  border-top: 1px solid #e0e0e0;
+  background-color: #f8f9fa;
+}
+
+.pdf-export-dialog-footer button {
+  padding: 8px 20px;
+  border-radius: 4px;
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.btn-cancel {
+  background-color: white;
+  border: 1px solid #ddd;
+  color: #333;
+}
+
+.btn-cancel:hover {
+  background-color: #f5f5f5;
+}
+
+.btn-export {
+  background-color: #3498db;
+  border: 1px solid #3498db;
+  color: white;
+}
+
+.btn-export:hover {
+  background-color: #2980b9;
+  border-color: #2980b9;
+}
+
+.btn-export:disabled {
+  background-color: #bdc3c7;
+  border-color: #bdc3c7;
+  cursor: not-allowed;
 }
 </style>
