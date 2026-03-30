@@ -135,6 +135,54 @@ const pdfExportDialog = ref({
   tempContainer: null
 })
 
+// 保存模板弹窗状态
+const saveTemplateDialog = ref({
+  visible: false,
+  thumbnail: '',
+  filename: '模板',
+  description: '',
+  tempContainer: null
+})
+
+// 模板列表
+const templates = ref([])
+
+// 当前活动页面
+const activePage = ref('design') // 'design' 或 'my-space'
+
+// 提示框状态
+const notification = ref({
+  visible: false,
+  message: '',
+  type: 'success' // success, error, info
+})
+
+// 确认对话框状态
+const confirmDialog = ref({
+  visible: false,
+  title: '',
+  message: '',
+  confirmText: '确定',
+  cancelText: '取消',
+  onConfirm: null,
+  onCancel: null
+})
+
+// 用户信息
+const userInfo = ref({
+  account: '',
+  province: '',
+  city: '',
+  school: '',
+  grade: ''
+})
+
+// 编辑状态
+const isEditingInfo = ref(false)
+
+// 当前选中的菜单选项
+const selectedMenuOption = ref('info') // info, templates
+
 // 操作历史记录
 const history = ref([])
 const historyIndex = ref(-1)
@@ -158,6 +206,9 @@ const canvasSize = ref({
   width: 2480, // A4纸宽度（像素）
   height: 3508 // A4纸高度（像素）
 })
+
+// 画布方向
+const canvasOrientation = ref('portrait') // portrait 或 landscape
 
 // 当前选中的画布尺寸索引
 const selectedCanvasSizeIndex = ref(2) // 默认选中A4
@@ -205,16 +256,33 @@ const canvasSizeOptions = [
 
 // 更改画布尺寸
 const changeCanvasSize = (size) => {
-  canvasSize.value = { ...size }
+  let width = size.width
+  let height = size.height
+  
+  // 根据画布方向调整宽高
+  if (canvasOrientation.value === 'landscape' && width < height) {
+    // 横排模式，交换宽高
+    [width, height] = [height, width]
+  }
+  
+  canvasSize.value = { width, height }
   
   // 计算初始缩放比例，使画布宽度刚好铺满编辑区
   if (canvas.value) {
     // 使用clientWidth获取从编辑区最左侧到右侧滚动条的宽度
     const editAreaWidth = canvas.value.clientWidth
-    const initialScale = editAreaWidth / size.width
+    const initialScale = editAreaWidth / width
     canvasScale.value = Math.max(0.1, Math.min(2, initialScale))
     // 重置画布偏移
     canvasOffset.value = { x: 0, y: 0 }
+  }
+}
+
+// 更改画布方向
+const changeCanvasOrientation = () => {
+  // 重新应用当前选中的画布尺寸，以根据新方向调整宽高
+  if (selectedCanvasSizeIndex.value >= 0 && selectedCanvasSizeIndex.value < canvasSizeOptions.length) {
+    changeCanvasSize(canvasSizeOptions[selectedCanvasSizeIndex.value])
   }
 }
 
@@ -2040,6 +2108,10 @@ const canvasToScreenY = (y) => {
 onMounted(() => {
   // 全局绑定键盘事件
   document.addEventListener('keydown', handleKeyDown)
+  // 初始化模板列表
+  initTemplates()
+  // 加载用户信息
+  loadUserInfo()
 })
 
 // 清理事件监听器
@@ -2294,7 +2366,7 @@ const openPDFExportDialog = () => {
           pdfExportDialog.value.visible = true
         }).catch((error) => {
           console.error('Thumbnail generation error:', error)
-          alert('生成预览图时出错，请重试')
+          showNotification('生成预览图时出错，请重试', 'error')
           // 清理临时容器
           if (tempContainer.parentNode) {
             tempContainer.parentNode.removeChild(tempContainer)
@@ -2305,7 +2377,7 @@ const openPDFExportDialog = () => {
     })
   } catch (error) {
     console.error('PDF export dialog error:', error)
-    alert('打开导出对话框时出错，请重试')
+    showNotification('打开导出对话框时出错，请重试', 'error')
   }
 }
 
@@ -2324,7 +2396,7 @@ const closePDFExportDialog = () => {
 const confirmExportPDF = () => {
   const tempContainer = pdfExportDialog.value.tempContainer
   if (!tempContainer) {
-    alert('预览数据已丢失，请重新打开导出对话框')
+    showNotification('预览数据已丢失，请重新打开导出对话框', 'error')
     return
   }
   
@@ -2372,13 +2444,268 @@ const confirmExportPDF = () => {
     }, 'image/jpeg', quality / 100)
   }).catch((error) => {
     console.error('PDF export error:', error)
-    alert('导出PDF时出错，请重试')
+    showNotification('导出PDF时出错，请重试', 'error')
   })
 }
 
 // 导出为PDF（兼容旧版本，直接打开弹窗）
 const exportToPDF = () => {
   openPDFExportDialog()
+}
+
+// 打开保存模板弹窗
+const openSaveTemplateDialog = () => {
+  try {
+    // 找到画布元素
+    const canvasElement = canvas.value
+    if (!canvasElement) {
+      console.error('Canvas element not found')
+      return
+    }
+    
+    // 找到画布区域元素 (.canvas-area)
+    const canvasArea = canvasElement.querySelector('.canvas-area')
+    if (!canvasArea) {
+      console.error('Canvas area element not found')
+      return
+    }
+    
+    // 创建一个临时的容器来捕获画布内容
+    const tempContainer = document.createElement('div')
+    tempContainer.style.position = 'absolute'
+    tempContainer.style.top = '-9999px'
+    tempContainer.style.left = '-9999px'
+    tempContainer.style.width = `${canvasSize.value.width}px`
+    tempContainer.style.height = `${canvasSize.value.height}px`
+    tempContainer.style.backgroundColor = 'white'
+    
+    // 复制画布区域内容到临时容器
+    const canvasClone = canvasArea.cloneNode(true)
+    canvasClone.style.transform = 'none'
+    canvasClone.style.position = 'relative'
+    canvasClone.style.left = '0'
+    canvasClone.style.top = '0'
+    canvasClone.style.width = `${canvasSize.value.width}px`
+    canvasClone.style.height = `${canvasSize.value.height}px`
+    canvasClone.style.backgroundColor = 'white'
+    canvasClone.style.background = 'white'
+    canvasClone.style.margin = '0'
+    
+    // 移除不需要的元素
+    const elementsToRemove = canvasClone.querySelectorAll('.selection-box, .canvas-indicator, .snap-indicator, .ruler-indicator, .horizontal-ruler, .vertical-ruler, .ruler-corner')
+    elementsToRemove.forEach(el => el.remove())
+    
+    // 强制设置所有子元素的背景色为白色或透明，防止灰色背景
+    const allElements = canvasClone.querySelectorAll('*')
+    allElements.forEach(el => {
+      const computedStyle = window.getComputedStyle(el)
+      const bgColor = computedStyle.backgroundColor
+      // 如果元素有灰色背景，强制改为白色
+      if (bgColor && (bgColor.includes('51, 51, 51') || bgColor.includes('333') || bgColor.includes('f5f5f5') || bgColor.includes('240, 240, 240'))) {
+        el.style.backgroundColor = 'white'
+      }
+    })
+    
+    // 将克隆的画布添加到临时容器
+    tempContainer.appendChild(canvasClone)
+    document.body.appendChild(tempContainer)
+    
+    // 保存临时容器引用
+    saveTemplateDialog.value.tempContainer = tempContainer
+    
+    // 生成缩略图
+    nextTick(() => {
+      setTimeout(() => {
+        html2canvas(tempContainer, {
+          scale: 0.3, // 低分辨率用于缩略图
+          useCORS: true,
+          logging: false,
+          letterRendering: true,
+          backgroundColor: '#ffffff',
+          allowTaint: true,
+          windowWidth: canvasSize.value.width,
+          windowHeight: canvasSize.value.height
+        }).then((canvas) => {
+          // 生成缩略图
+          saveTemplateDialog.value.thumbnail = canvas.toDataURL('image/jpeg', 0.7)
+          // 显示弹窗
+          saveTemplateDialog.value.visible = true
+        }).catch((error) => {
+          console.error('Thumbnail generation error:', error)
+          showNotification('生成预览图时出错，请重试', 'error')
+          // 清理临时容器
+          if (tempContainer.parentNode) {
+            tempContainer.parentNode.removeChild(tempContainer)
+          }
+          saveTemplateDialog.value.tempContainer = null
+        })
+      }, 200)
+    })
+  } catch (error) {
+    console.error('Save template dialog error:', error)
+    showNotification('打开保存对话框时出错，请重试', 'error')
+  }
+}
+
+// 关闭保存模板弹窗
+const closeSaveTemplateDialog = () => {
+  saveTemplateDialog.value.visible = false
+  saveTemplateDialog.value.thumbnail = ''
+  saveTemplateDialog.value.filename = '模板'
+  saveTemplateDialog.value.description = ''
+  // 清理临时容器
+  if (saveTemplateDialog.value.tempContainer && saveTemplateDialog.value.tempContainer.parentNode) {
+    saveTemplateDialog.value.tempContainer.parentNode.removeChild(saveTemplateDialog.value.tempContainer)
+  }
+  saveTemplateDialog.value.tempContainer = null
+}
+
+// 保存模板
+const saveTemplate = () => {
+  const { filename, description, thumbnail } = saveTemplateDialog.value
+  
+  if (!filename || filename.trim() === '') {
+    showNotification('请输入模板名称', 'info')
+    return
+  }
+  
+  // 创建模板数据
+  const template = {
+    id: generateUniqueId(),
+    name: filename,
+    description: description,
+    thumbnail: thumbnail,
+    canvasSize: { ...canvasSize.value },
+    characters: JSON.parse(JSON.stringify(characters.value)),
+    createdAt: new Date().toISOString()
+  }
+  
+  // 添加到模板列表
+  templates.value.unshift(template) // 新模板放在最前面
+  
+  // 保存到本地存储
+  localStorage.setItem('shutie-templates', JSON.stringify(templates.value))
+  
+  // 关闭弹窗
+  closeSaveTemplateDialog()
+  
+  // 提示保存成功
+  showNotification('模板保存成功！')
+}
+
+// 加载模板
+const loadTemplate = (template) => {
+  // 确认加载
+  if (confirm(`确定要加载模板 "${template.name}" 吗？当前未保存的内容将会丢失。`)) {
+    // 加载模板数据
+    canvasSize.value = { ...template.canvasSize }
+    characters.value = JSON.parse(JSON.stringify(template.characters))
+    
+    // 切换到设计页面
+    activePage.value = 'design'
+    
+    // 记录历史
+    recordHistory()
+  }
+}
+
+// 删除模板
+const deleteTemplate = (templateId) => {
+  showConfirmDialog({
+    title: '确认删除',
+    message: '确定要删除这个模板吗？',
+    confirmText: '确定',
+    cancelText: '取消',
+    onConfirm: () => {
+      templates.value = templates.value.filter(template => template.id !== templateId)
+      // 保存到本地存储
+      localStorage.setItem('shutie-templates', JSON.stringify(templates.value))
+      // 显示删除成功提示
+      showNotification('模板删除成功！')
+    }
+  })
+}
+
+// 初始化模板列表
+const initTemplates = () => {
+  const savedTemplates = localStorage.getItem('shutie-templates')
+  if (savedTemplates) {
+    try {
+      templates.value = JSON.parse(savedTemplates)
+      // 按创建时间排序（最新的在前面）
+      templates.value.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+    } catch (error) {
+      console.error('Failed to load templates:', error)
+      templates.value = []
+    }
+  }
+}
+
+// 保存用户信息
+const saveUserInfo = () => {
+  localStorage.setItem('shutie-user-info', JSON.stringify(userInfo.value))
+  showNotification('信息保存成功！')
+  isEditingInfo.value = false
+}
+
+// 切换编辑状态
+const toggleEditInfo = () => {
+  isEditingInfo.value = !isEditingInfo.value
+}
+
+// 加载用户信息
+const loadUserInfo = () => {
+  const savedUserInfo = localStorage.getItem('shutie-user-info')
+  if (savedUserInfo) {
+    try {
+      userInfo.value = JSON.parse(savedUserInfo)
+    } catch (error) {
+      console.error('Failed to load user info:', error)
+    }
+  }
+}
+
+// 显示提示框
+const showNotification = (message, type = 'success') => {
+  notification.value = {
+    visible: true,
+    message: message,
+    type: type
+  }
+  
+  // 3秒后自动关闭
+  setTimeout(() => {
+    notification.value.visible = false
+  }, 3000)
+}
+
+// 显示确认对话框
+const showConfirmDialog = (options) => {
+  confirmDialog.value = {
+    visible: true,
+    title: options.title || '确认操作',
+    message: options.message || '确定要执行此操作吗？',
+    confirmText: options.confirmText || '确定',
+    cancelText: options.cancelText || '取消',
+    onConfirm: options.onConfirm || null,
+    onCancel: options.onCancel || null
+  }
+}
+
+// 处理确认对话框的确认按钮点击
+const handleConfirm = () => {
+  if (confirmDialog.value.onConfirm) {
+    confirmDialog.value.onConfirm()
+  }
+  confirmDialog.value.visible = false
+}
+
+// 处理确认对话框的取消按钮点击
+const handleCancel = () => {
+  if (confirmDialog.value.onCancel) {
+    confirmDialog.value.onCancel()
+  }
+  confirmDialog.value.visible = false
 }
 
 // 生成刻度数组
@@ -2392,456 +2719,565 @@ const verticalTicks = generateVerticalTicks()
     <header class="toolbar">
       <h1>亲育书帖</h1>
       <div class="toolbar-buttons">
-        <button @click="undo" :disabled="historyIndex <= 0" class="toolbar-button">撤销</button>
-        <button @click="deleteElement" :disabled="!selectedElement && selectedElements.length === 0" class="toolbar-button">删除选中</button>
-        <button @click="toggleSelectMode" :class="['toolbar-button', { 'active': selectMode }]">框选模式</button>
-        <button @click="exportToPDF" class="toolbar-button">导出为PDF</button>
+        <button @click="activePage = 'design'" :class="['toolbar-button', { 'active': activePage === 'design' }]">设计</button>
+        <button @click="activePage = 'my-space'" :class="['toolbar-button', { 'active': activePage === 'my-space' }]">我的空间</button>
+        <button v-show="activePage === 'design'" @click="openSaveTemplateDialog" class="toolbar-button">保存模板</button>
+        <button v-show="activePage === 'design'" @click="undo" :disabled="historyIndex <= 0" class="toolbar-button">撤销</button>
+        <button v-show="activePage === 'design'" @click="deleteElement" :disabled="!selectedElement && selectedElements.length === 0" class="toolbar-button">删除选中</button>
+        <button v-show="activePage === 'design'" @click="toggleSelectMode" :class="['toolbar-button', { 'active': selectMode }]">框选模式</button>
+        <button v-show="activePage === 'design'" @click="exportToPDF" class="toolbar-button">导出为PDF</button>
       </div>
     </header>
 
     <!-- 主内容区 -->
     <div class="main-content">
-      <!-- 左侧面板容器 -->
-      <div class="left-panel-container">
-        <!-- 组件库面板 -->
-        <div class="component-library-panel">
-          <h3>组件库</h3>
-          <div class="component-list">
-            <div 
-              v-for="component in componentLibrary" 
-              :key="component.id"
-              class="component-item"
-              @click="addComponentFromLibrary(component.id)"
-              draggable="true"
-              @dragstart="handleDragStart($event, component.id)"
-            >
-              <div class="component-icon">{{ component.icon }}</div>
-              <div class="component-info">
-                <div class="component-name">{{ component.name }}</div>
-                <div class="component-description">{{ component.description }}</div>
-              </div>
-            </div>
-          </div>
-        </div>
-        
-        <!-- 属性设置面板 -->
-        <div class="property-panel">
-          <!-- Tab切换 -->
-          <div class="tab-container">
-            <div 
-              class="tab-item" 
-              :class="{ active: activeTab === 'properties' }" 
-              @click="activeTab = 'properties'"
-            >
-              属性配置
-            </div>
-            <div 
-              class="tab-item" 
-              :class="{ active: activeTab === 'canvas' }" 
-              @click="activeTab = 'canvas'"
-            >
-              画布设置
-            </div>
-          </div>
-          
-          <!-- Tab内容 -->
-          <div class="tab-content">
-            <!-- 属性配置Tab -->
-            <div v-show="activeTab === 'properties'">
-              <h3>属性设置</h3>
-              <div v-if="selectedElement" class="property-group">
-                <div class="property-item">
-                  <label>文本:</label>
-                  <input 
-                    type="text" 
-                    v-model="selectedElement.text"
-                    @input="handleTextInput(selectedElement, $event)"
-                  />
-                </div>
-                <div class="property-item batch-input-container">
-                  <label>批量输入:</label>
-                  <div class="batch-input-wrapper">
-                    <textarea 
-                      v-model="batchInputText"
-                      placeholder="输入多个文字，如：你好世界"
-                      class="batch-input-textarea"
-                    ></textarea>
-                    <button @click="handleBatchInput" class="batch-input-button">生成</button>
-                  </div>
-                </div>
-                <div class="property-item">
-                  <label>字体:</label>
-                  <select 
-                    v-model="selectedElement.font"
-                    @change="updateProperty('font', selectedElement.font)"
-                  >
-                    <option v-for="font in fontOptions" :key="font" :value="font">{{ font }}</option>
-                  </select>
-                </div>
-                <div class="property-item">
-                  <label>大小:</label>
-                  <input 
-                    type="number" 
-                    v-model.number="selectedElement.size"
-                    @input="updateProperty('size', selectedElement.size)"
-                    min="8"
-                    max="120"
-                  />
-                </div>
-                <div class="property-item">
-                  <label>颜色:</label>
-                  <input 
-                    type="color" 
-                    :value="selectedElement.componentType === componentTypes.TRACE_CHAR ? '#FF0000' : selectedElement.color"
-                    @input="updateProperty('color', $event.target.value)"
-                  />
-                </div>
-                <div class="property-item">
-                  <label>透明度 (%):</label>
-                  <input 
-                    type="number" 
-                    :value="selectedElement.componentType === componentTypes.TRACE_CHAR ? (selectedElement.traceOpacity || 70) : selectedElement.opacity"
-                    @input="updateProperty('opacity', parseInt($event.target.value))"
-                    min="0"
-                    max="100"
-                  />
-                </div>
-                <div class="property-item">
-                  <label>位置 X:</label>
-                  <input 
-                    type="number" 
-                    v-model.number="selectedElement.x"
-                    @input="updateProperty('x', selectedElement.x)"
-                    step="0.001"
-                  />
-                </div>
-                <div class="property-item">
-                  <label>位置 Y:</label>
-                  <input 
-                    type="number" 
-                    v-model.number="selectedElement.y"
-                    @input="updateProperty('y', selectedElement.y)"
-                    step="0.001"
-                  />
-                </div>
-                <div class="property-item">
-                  <label>辅助格线:</label>
-                  <select 
-                    v-model="selectedElement.gridType"
-                    @change="updateProperty('gridType', selectedElement.gridType)"
-                  >
-                    <option v-for="type in gridTypes" :key="type" :value="type">{{ type }}</option>
-                  </select>
-                </div>
-
-                <div class="property-item">
-                  <label>显示拼音格:</label>
-                  <input 
-                    type="checkbox" 
-                    v-model="selectedElement.showPinyinGrid"
-                    @change="updateProperty('showPinyinGrid', selectedElement.showPinyinGrid)"
-                  />
-                </div>
-                <div class="property-item">
-                  <label>自动填充拼音:</label>
-                  <input 
-                    type="checkbox" 
-                    v-model="selectedElement.autoFillPinyin"
-                    @change="updateProperty('autoFillPinyin', selectedElement.autoFillPinyin); if (selectedElement.autoFillPinyin) { selectedElement.showPinyinGrid = true; updateProperty('showPinyinGrid', true); fillPinyin(selectedElement); }"
-                  />
-                </div>
-                <!-- 描红组件特有属性 -->
-                <div v-if="selectedElement.componentType === componentTypes.TRACE_CHAR" class="property-item">
-                  <label>描红数量:</label>
-                  <input 
-                    type="number" 
-                    v-model.number="selectedElement.traceCount"
-                    @input="updateProperty('traceCount', selectedElement.traceCount)"
-                    min="1"
-                    max="10"
-                  />
-                </div>
-                <div v-if="selectedElement.componentType === componentTypes.TRACE_CHAR" class="property-item">
-                  <label>框格总数:</label>
-                  <input 
-                    type="number" 
-                    v-model.number="selectedElement.gridCount"
-                    @input="updateProperty('gridCount', selectedElement.gridCount)"
-                    min="1"
-                    max="20"
-                  />
-                </div>
-                <div v-if="selectedElement.componentType === componentTypes.TRACE_CHAR" class="property-item">
-                  <label>显示笔画顺序:</label>
-                  <input 
-                    type="checkbox" 
-                    v-model="selectedElement.showStrokeOrder"
-                    @change="updateProperty('showStrokeOrder', selectedElement.showStrokeOrder); if (selectedElement.showStrokeOrder) { initStrokeOrder(selectedElement); }"
-                  />
-                </div>
-                <div class="property-item">
-                  <label>组件类型:</label>
-                  <input 
-                    type="text" 
-                    :value="selectedElement.componentType"
-                    readonly
-                  />
-                </div>
-              </div>
-              <div v-else class="no-selection">
-                请选择一个元素进行编辑
-              </div>
-            </div>
-            
-            <!-- 画布设置Tab -->
-            <div v-show="activeTab === 'canvas'">
-              <h3>画布设置</h3>
-              <div class="property-group">
-                <div class="property-item">
-                  <label>画布尺寸:</label>
-                  <select v-model="selectedCanvasSizeIndex" @change="changeCanvasSize(canvasSizeOptions[selectedCanvasSizeIndex])">
-                    <option v-for="(option, index) in canvasSizeOptions" :key="index" :value="index">
-                      {{ option.name }}
-                    </option>
-                  </select>
-                </div>
-                <div class="property-item">
-                  <label>缩放比例:</label>
-                  <input 
-                    type="number" 
-                    v-model.number="canvasScale"
-                    min="0.3"
-                    max="2"
-                    step="0.1"
-                  />
-                  <div class="property-note">初始状态：画布宽度自动铺满编辑区，缩放比例 = （编辑区最左侧到右侧滚动条的宽度） / 画布宽度</div>
-                </div>
-                <div class="property-item">
-                  <label>缩放操作:</label>
-                  <div class="zoom-buttons">
-                    <button @click="zoomCanvas(0.1)">放大</button>
-                    <button @click="zoomCanvas(-0.1)">缩小</button>
-                    <button @click="canvasScale = 0.3">重置</button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- 右侧设计区 -->
-      <div class="design-area">
-        <div class="ruler-container">
-          <!-- 左上角空白区域 -->
-          <div class="ruler-corner"></div>
-          
-          <!-- 水平标尺 -->
-          <div class="horizontal-ruler">
-            <!-- 刻度线和标签 -->
-            <div 
-              v-for="tick in horizontalTicks" 
-              :key="`h-${tick}`"
-              class="horizontal-tick"
-              :style="{ left: `${tick}px` }"
-            >
-              <!-- 刻度线 -->
-              <div v-if="tick % 50 !== 0" class="tick-mark"></div>
-              <!-- 刻度值 -->
-              <div v-if="tick % 50 === 0" class="tick-label">{{ tick }}</div>
-            </div>
-            <!-- 鼠标指示线 -->
-            <div 
-              class="ruler-indicator" 
-              :style="{ left: `${mousePosition.x}px` }"
-            ></div>
-          </div>
-          
-          <!-- 垂直标尺 -->
-          <div class="vertical-ruler">
-            <div 
-              v-for="tick in verticalTicks" 
-              :key="`v-${tick}`"
-              class="vertical-tick"
-              :style="{ top: `${tick}px` }"
-            >
-              <!-- 刻度值 -->
-              <div v-if="tick % 50 === 0" class="tick-label">{{ tick }}</div>
-              <!-- 刻度线 -->
-              <div v-if="tick % 50 !== 0" class="tick-mark"></div>
-            </div>
-            <!-- 鼠标指示线 -->
-            <div 
-              class="ruler-indicator" 
-              :style="{ top: `${mousePosition.y}px` }"
-            ></div>
-          </div>
-          
-          <!-- 编辑区 -->
-          <div class="canvas" ref="canvas" @mousedown="handleCanvasDragStart" @dragover="handleDragOver" @drop="handleDrop" @contextmenu="handleContextMenu" @wheel="handleWheel">
-            <!-- 鼠标指示线 -->
-            <div 
-              class="canvas-indicator horizontal-indicator" 
-              :style="{ top: `${mousePosition.y}px` }"
-            ></div>
-            <div 
-              class="canvas-indicator vertical-indicator" 
-              :style="{ left: `${mousePosition.x}px` }"
-            ></div>
-            
-            <!-- 选择框（修复版：自动把画布坐标转回屏幕坐标） -->
-            <div
-              v-if="selectMode && selectionBox.isActive"
-              class="selection-box"
-              :style="{
-                position: 'absolute',
-                left: `${Math.min(canvasToScreenX(selectionBox.startX), canvasToScreenX(selectionBox.startX + selectionBox.width))}px`,
-                top: `${Math.min(canvasToScreenY(selectionBox.startY), canvasToScreenY(selectionBox.startY + selectionBox.height))}px`,
-                width: `${Math.abs(canvasToScreenX(selectionBox.startX + selectionBox.width) - canvasToScreenX(selectionBox.startX))}px`,
-                height: `${Math.abs(canvasToScreenY(selectionBox.startY + selectionBox.height) - canvasToScreenY(selectionBox.startY))}px`,
-                border: '1px dashed #006400',
-                backgroundColor: 'rgba(0, 100, 0, 0.1)',
-                pointerEvents: 'none',
-                zIndex: 100
-              }"
-            ></div>
-            
-            <!-- 画布 -->
-            <div class="canvas-area" :style="canvasStyle">
-              
-              <!-- 磁吸贴靠指示线 -->
+      <!-- 设计页面 -->
+      <div v-show="activePage === 'design'" style="display: flex; width: 100%; height: 100%;">
+        <!-- 左侧面板容器 -->
+        <div class="left-panel-container">
+          <!-- 组件库面板 -->
+          <div class="component-library-panel">
+            <h3>组件库</h3>
+            <div class="component-list">
               <div 
-                v-if="snapState.isSnapped && dragState.isDragging && dragState.currentElement" 
-                class="snap-indicator"
+                v-for="component in componentLibrary" 
+                :key="component.id"
+                class="component-item"
+                @click="addComponentFromLibrary(component.id)"
+                draggable="true"
+                @dragstart="handleDragStart($event, component.id)"
               >
-                <!-- 水平参考线 -->
-                <div 
-                  v-if="snapState.snapAxis === 'vertical'"
-                  class="snap-line horizontal-line"
-                  :style="{
-                    top: `${snapState.snapType === 'top' ? dragState.currentElement.y : 
-                           snapState.snapType === 'bottom' ? dragState.currentElement.y + dragState.currentElement.size * 2.5 : 
-                           dragState.currentElement.y + (dragState.currentElement.size * 2.5) / 2}px`,
-                    left: '0px',
-                    width: '100%'
-                  }"
-                ></div>
-                
-                <!-- 垂直参考线 -->
-                <div 
-                  v-if="snapState.snapAxis === 'horizontal'"
-                  class="snap-line vertical-line"
-                  :style="{
-                    left: `${snapState.snapType === 'left' ? dragState.currentElement.x : 
-                           snapState.snapType === 'right' ? dragState.currentElement.x + dragState.currentElement.size * 2.5 : 
-                           dragState.currentElement.x + (dragState.currentElement.size * 2.5) / 2}px`,
-                    top: '0px',
-                    height: '100%'
-                  }"
-                ></div>
+                <div class="component-icon">{{ component.icon }}</div>
+                <div class="component-info">
+                  <div class="component-name">{{ component.name }}</div>
+                  <div class="component-description">{{ component.description }}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          
+          <!-- 属性设置面板 -->
+          <div class="property-panel">
+            <!-- Tab切换 -->
+            <div class="tab-container">
+              <div 
+                class="tab-item" 
+                :class="{ active: activeTab === 'properties' }" 
+                @click="activeTab = 'properties'"
+              >
+                属性配置
+              </div>
+              <div 
+                class="tab-item" 
+                :class="{ active: activeTab === 'canvas' }" 
+                @click="activeTab = 'canvas'"
+              >
+                画布设置
+              </div>
+            </div>
+            
+            <!-- Tab内容 -->
+            <div class="tab-content">
+              <!-- 属性配置Tab -->
+              <div v-show="activeTab === 'properties'">
+                <h3>属性设置</h3>
+                <div v-if="selectedElement" class="property-group">
+                  <div class="property-item">
+                    <label>文本:</label>
+                    <input 
+                      type="text" 
+                      v-model="selectedElement.text"
+                      @input="handleTextInput(selectedElement, $event)"
+                    />
+                  </div>
+                  <div class="property-item batch-input-container">
+                    <label>批量输入:</label>
+                    <div class="batch-input-wrapper">
+                      <textarea 
+                        v-model="batchInputText"
+                        placeholder="输入多个文字，如：你好世界"
+                        class="batch-input-textarea"
+                      ></textarea>
+                      <button @click="handleBatchInput" class="batch-input-button">生成</button>
+                    </div>
+                  </div>
+                  <div class="property-item">
+                    <label>字体:</label>
+                    <select 
+                      v-model="selectedElement.font"
+                      @change="updateProperty('font', selectedElement.font)"
+                    >
+                      <option v-for="font in fontOptions" :key="font" :value="font">{{ font }}</option>
+                    </select>
+                  </div>
+                  <div class="property-item">
+                    <label>大小:</label>
+                    <input 
+                      type="number" 
+                      v-model.number="selectedElement.size"
+                      @input="updateProperty('size', selectedElement.size)"
+                      min="8"
+                      max="120"
+                    />
+                  </div>
+                  <div class="property-item">
+                    <label>颜色:</label>
+                    <input 
+                      type="color" 
+                      :value="selectedElement.componentType === componentTypes.TRACE_CHAR ? '#FF0000' : selectedElement.color"
+                      @input="updateProperty('color', $event.target.value)"
+                    />
+                  </div>
+                  <div class="property-item">
+                    <label>透明度 (%):</label>
+                    <input 
+                      type="number" 
+                      :value="selectedElement.componentType === componentTypes.TRACE_CHAR ? (selectedElement.traceOpacity || 70) : selectedElement.opacity"
+                      @input="updateProperty('opacity', parseInt($event.target.value))"
+                      min="0"
+                      max="100"
+                    />
+                  </div>
+                  <div class="property-item">
+                    <label>位置 X:</label>
+                    <input 
+                      type="number" 
+                      v-model.number="selectedElement.x"
+                      @input="updateProperty('x', selectedElement.x)"
+                      step="0.001"
+                    />
+                  </div>
+                  <div class="property-item">
+                    <label>位置 Y:</label>
+                    <input 
+                      type="number" 
+                      v-model.number="selectedElement.y"
+                      @input="updateProperty('y', selectedElement.y)"
+                      step="0.001"
+                    />
+                  </div>
+                  <div class="property-item">
+                    <label>辅助格线:</label>
+                    <select 
+                      v-model="selectedElement.gridType"
+                      @change="updateProperty('gridType', selectedElement.gridType)"
+                    >
+                      <option v-for="type in gridTypes" :key="type" :value="type">{{ type }}</option>
+                    </select>
+                  </div>
+
+                  <div class="property-item">
+                    <label>显示拼音格:</label>
+                    <input 
+                      type="checkbox" 
+                      v-model="selectedElement.showPinyinGrid"
+                      @change="updateProperty('showPinyinGrid', selectedElement.showPinyinGrid)"
+                    />
+                  </div>
+                  <div class="property-item">
+                    <label>自动填充拼音:</label>
+                    <input 
+                      type="checkbox" 
+                      v-model="selectedElement.autoFillPinyin"
+                      @change="updateProperty('autoFillPinyin', selectedElement.autoFillPinyin); if (selectedElement.autoFillPinyin) { selectedElement.showPinyinGrid = true; updateProperty('showPinyinGrid', true); fillPinyin(selectedElement); }"
+                    />
+                  </div>
+                  <!-- 描红组件特有属性 -->
+                  <div v-if="selectedElement.componentType === componentTypes.TRACE_CHAR" class="property-item">
+                    <label>描红数量:</label>
+                    <input 
+                      type="number" 
+                      v-model.number="selectedElement.traceCount"
+                      @input="updateProperty('traceCount', selectedElement.traceCount)"
+                      min="1"
+                      max="10"
+                    />
+                  </div>
+                  <div v-if="selectedElement.componentType === componentTypes.TRACE_CHAR" class="property-item">
+                    <label>框格总数:</label>
+                    <input 
+                      type="number" 
+                      v-model.number="selectedElement.gridCount"
+                      @input="updateProperty('gridCount', selectedElement.gridCount)"
+                      min="1"
+                      max="20"
+                    />
+                  </div>
+                  <div v-if="selectedElement.componentType === componentTypes.TRACE_CHAR" class="property-item">
+                    <label>显示笔画顺序:</label>
+                    <input 
+                      type="checkbox" 
+                      v-model="selectedElement.showStrokeOrder"
+                      @change="updateProperty('showStrokeOrder', selectedElement.showStrokeOrder); if (selectedElement.showStrokeOrder) { initStrokeOrder(selectedElement); }"
+                    />
+                  </div>
+                  <div class="property-item">
+                    <label>组件类型:</label>
+                    <input 
+                      type="text" 
+                      :value="selectedElement.componentType"
+                      readonly
+                    />
+                  </div>
+                </div>
+                <div v-else class="no-selection">
+                  请选择一个元素进行编辑
+                </div>
               </div>
               
-              <!-- 文字元素 -->
-              <template v-for="elementGroup in characters" :key="elementGroup.id">
-                <div
-                  v-for="char in elementGroup.chars"
-                  :key="char.id"
-                  class="character-container"
-                  :style="getContainerStyle(char)"
-                  @click="handleClick(char, $event)"
-                  @mousedown="handleMouseDown(char, $event)"
+              <!-- 画布设置Tab -->
+              <div v-show="activeTab === 'canvas'">
+                <h3>画布设置</h3>
+                <div class="property-group">
+                  <div class="property-item">
+                    <label>画布尺寸:</label>
+                    <select v-model="selectedCanvasSizeIndex" @change="changeCanvasSize(canvasSizeOptions[selectedCanvasSizeIndex])">
+                      <option v-for="(option, index) in canvasSizeOptions" :key="index" :value="index">
+                        {{ option.name }}
+                      </option>
+                    </select>
+                  </div>
+                  <div class="property-item">
+                    <label>画布方向:</label>
+                    <select v-model="canvasOrientation" @change="changeCanvasOrientation">
+                      <option value="portrait">竖排</option>
+                      <option value="landscape">横排</option>
+                    </select>
+                  </div>
+                  <div class="property-item">
+                    <label>缩放比例:</label>
+                    <input 
+                      type="number" 
+                      v-model.number="canvasScale"
+                      min="0.3"
+                      max="2"
+                      step="0.1"
+                    />
+                    <div class="property-note">初始状态：画布宽度自动铺满编辑区，缩放比例 = （编辑区最左侧到右侧滚动条的宽度） / 画布宽度</div>
+                  </div>
+                  <div class="property-item">
+                    <label>缩放操作:</label>
+                    <div class="zoom-buttons">
+                      <button @click="zoomCanvas(0.1)">放大</button>
+                      <button @click="zoomCanvas(-0.1)">缩小</button>
+                      <button @click="canvasScale = 0.3">重置</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右侧设计区 -->
+        <div class="design-area">
+          <div class="ruler-container">
+            <!-- 左上角空白区域 -->
+            <div class="ruler-corner"></div>
+            
+            <!-- 水平标尺 -->
+            <div class="horizontal-ruler">
+              <!-- 刻度线和标签 -->
+              <div 
+                v-for="tick in horizontalTicks" 
+                :key="`h-${tick}`"
+                class="horizontal-tick"
+                :style="{ left: `${tick}px` }"
+              >
+                <!-- 刻度线 -->
+                <div v-if="tick % 50 !== 0" class="tick-mark"></div>
+                <!-- 刻度值 -->
+                <div v-if="tick % 50 === 0" class="tick-label">{{ tick }}</div>
+              </div>
+              <!-- 鼠标指示线 -->
+              <div 
+                class="ruler-indicator" 
+                :style="{ left: `${mousePosition.x}px` }"
+              ></div>
+            </div>
+            
+            <!-- 垂直标尺 -->
+            <div class="vertical-ruler">
+              <div 
+                v-for="tick in verticalTicks" 
+                :key="`v-${tick}`"
+                class="vertical-tick"
+                :style="{ top: `${tick}px` }"
+              >
+                <!-- 刻度值 -->
+                <div v-if="tick % 50 === 0" class="tick-label">{{ tick }}</div>
+                <!-- 刻度线 -->
+                <div v-if="tick % 50 !== 0" class="tick-mark"></div>
+              </div>
+              <!-- 鼠标指示线 -->
+              <div 
+                class="ruler-indicator" 
+                :style="{ top: `${mousePosition.y}px` }"
+              ></div>
+            </div>
+            
+            <!-- 编辑区 -->
+            <div class="canvas" ref="canvas" @mousedown="handleCanvasDragStart" @dragover="handleDragOver" @drop="handleDrop" @contextmenu="handleContextMenu" @wheel="handleWheel">
+              <!-- 鼠标指示线 -->
+              <div 
+                class="canvas-indicator horizontal-indicator" 
+                :style="{ top: `${mousePosition.y}px` }"
+              ></div>
+              <div 
+                class="canvas-indicator vertical-indicator" 
+                :style="{ left: `${mousePosition.x}px` }"
+              ></div>
+              
+              <!-- 选择框（修复版：自动把画布坐标转回屏幕坐标） -->
+              <div
+                v-if="selectMode && selectionBox.isActive"
+                class="selection-box"
+                :style="{
+                  position: 'absolute',
+                  left: `${Math.min(canvasToScreenX(selectionBox.startX), canvasToScreenX(selectionBox.startX + selectionBox.width))}px`,
+                  top: `${Math.min(canvasToScreenY(selectionBox.startY), canvasToScreenY(selectionBox.startY + selectionBox.height))}px`,
+                  width: `${Math.abs(canvasToScreenX(selectionBox.startX + selectionBox.width) - canvasToScreenX(selectionBox.startX))}px`,
+                  height: `${Math.abs(canvasToScreenY(selectionBox.startY + selectionBox.height) - canvasToScreenY(selectionBox.startY))}px`,
+                  border: '1px dashed #006400',
+                  backgroundColor: 'rgba(0, 100, 0, 0.1)',
+                  pointerEvents: 'none',
+                  zIndex: 100
+                }"
+              ></div>
+              
+              <!-- 画布 -->
+              <div class="canvas-area" :style="canvasStyle">
+                
+                <!-- 磁吸贴靠指示线 -->
+                <div 
+                  v-if="snapState.isSnapped && dragState.isDragging && dragState.currentElement" 
+                  class="snap-indicator"
                 >
-                  <div class="character-content-wrapper">
-                    <!-- 拼音格和笔顺栏容器 -->
-                    <div v-if="char.componentType === componentTypes.TRACE_CHAR && char.isFirst" class="trace-header-container" :style="{ width: char.totalWidth + 'px', height: (char.size * 2.5 * 0.4) + 'px', top: '-' + (char.size * 2.5 * 0.4 + 5) + 'px' }">
-                      <!-- 拼音格 -->
-                      <div class="pinyin-grid-container" :style="{ width: (char.size * 2.5) + 'px', boxSizing: 'border-box' }">
+                  <!-- 水平参考线 -->
+                  <div 
+                    v-if="snapState.snapAxis === 'vertical'"
+                    class="snap-line horizontal-line"
+                    :style="{
+                      top: `${snapState.snapType === 'top' ? dragState.currentElement.y : 
+                             snapState.snapType === 'bottom' ? dragState.currentElement.y + dragState.currentElement.size * 2.5 : 
+                             dragState.currentElement.y + (dragState.currentElement.size * 2.5) / 2}px`,
+                      left: '0px',
+                      width: '100%'
+                    }"
+                  ></div>
+                  
+                  <!-- 垂直参考线 -->
+                  <div 
+                    v-if="snapState.snapAxis === 'horizontal'"
+                    class="snap-line vertical-line"
+                    :style="{
+                      left: `${snapState.snapType === 'left' ? dragState.currentElement.x : 
+                             snapState.snapType === 'right' ? dragState.currentElement.x + dragState.currentElement.size * 2.5 : 
+                             dragState.currentElement.x + (dragState.currentElement.size * 2.5) / 2}px`,
+                      top: '0px',
+                      height: '100%'
+                    }"
+                  ></div>
+                </div>
+                
+                <!-- 文字元素 -->
+                <template v-for="elementGroup in characters" :key="elementGroup.id">
+                  <div
+                    v-for="char in elementGroup.chars"
+                    :key="char.id"
+                    class="character-container"
+                    :style="getContainerStyle(char)"
+                    @click="handleClick(char, $event)"
+                    @mousedown="handleMouseDown(char, $event)"
+                  >
+                    <div class="character-content-wrapper">
+                      <!-- 拼音格和笔顺栏容器 -->
+                      <div v-if="char.componentType === componentTypes.TRACE_CHAR && char.isFirst" class="trace-header-container" :style="{ width: char.totalWidth + 'px', height: (char.size * 2.5 * 0.4) + 'px', top: '-' + (char.size * 2.5 * 0.4 + 5) + 'px' }">
+                        <!-- 拼音格 -->
+                        <div class="pinyin-grid-container" :style="{ width: (char.size * 2.5) + 'px', boxSizing: 'border-box' }">
+                          <div class="pinyin-grid">
+                            <div class="pinyin-text" :style="{ fontSize: (char.size * 2.5 * 0.4 * 0.6) + 'px' }">{{ char.pinyin }}</div>
+                            <div class="pinyin-line"></div>
+                            <div class="pinyin-line"></div>
+                          </div>
+                        </div>
+                        <!-- 笔顺栏 -->
+                        <div v-if="char.showStrokeOrder" class="stroke-order-container" :style="{ width: (char.totalWidth - char.size * 2.5 - 5) + 'px', marginLeft: '5px' }">
+                          <div :id="'stroke-' + char.id" class="stroke-order"></div>
+                        </div>
+                      </div>
+                      <!-- 普通拼音格（单字组件） -->
+                      <div v-if="char.componentType !== componentTypes.TRACE_CHAR && char.showPinyinGrid" class="pinyin-grid-container" :style="{ width: (char.size * 2.5) + 'px', position: 'absolute', top: '-' + (char.size * 2.5 * 0.4 + 5) + 'px', left: '0', height: (char.size * 2.5 * 0.4) + 'px', zIndex: '2', pointerEvents: 'none', boxSizing: 'border-box' }">
                         <div class="pinyin-grid">
                           <div class="pinyin-text" :style="{ fontSize: (char.size * 2.5 * 0.4 * 0.6) + 'px' }">{{ char.pinyin }}</div>
                           <div class="pinyin-line"></div>
                           <div class="pinyin-line"></div>
                         </div>
                       </div>
-                      <!-- 笔顺栏 -->
-                      <div v-if="char.showStrokeOrder" class="stroke-order-container" :style="{ width: (char.totalWidth - char.size * 2.5 - 5) + 'px', marginLeft: '5px' }">
-                        <div :id="'stroke-' + char.id" class="stroke-order"></div>
-                      </div>
-                    </div>
-                    <!-- 普通拼音格（单字组件） -->
-                    <div v-if="char.componentType !== componentTypes.TRACE_CHAR && char.showPinyinGrid" class="pinyin-grid-container" :style="{ width: (char.size * 2.5) + 'px', position: 'absolute', top: '-' + (char.size * 2.5 * 0.4 + 5) + 'px', left: '0', height: (char.size * 2.5 * 0.4) + 'px', zIndex: '2', pointerEvents: 'none', boxSizing: 'border-box' }">
-                      <div class="pinyin-grid">
+                      <!-- 独立拼音显示（单字组件） -->
+                      <div v-else-if="char.componentType !== componentTypes.TRACE_CHAR && char.autoFillPinyin && char.pinyin" class="pinyin-text-container" :style="{ width: (char.size * 2.5) + 'px', position: 'absolute', top: '-' + (char.size * 2.5 * 0.4 + 5) + 'px', left: '0', height: (char.size * 2.5 * 0.4) + 'px', zIndex: '2', pointerEvents: 'none' }">
                         <div class="pinyin-text" :style="{ fontSize: (char.size * 2.5 * 0.4 * 0.6) + 'px' }">{{ char.pinyin }}</div>
-                        <div class="pinyin-line"></div>
-                        <div class="pinyin-line"></div>
                       </div>
-                    </div>
-                    <!-- 独立拼音显示（单字组件） -->
-                    <div v-else-if="char.componentType !== componentTypes.TRACE_CHAR && char.autoFillPinyin && char.pinyin" class="pinyin-text-container" :style="{ width: (char.size * 2.5) + 'px', position: 'absolute', top: '-' + (char.size * 2.5 * 0.4 + 5) + 'px', left: '0', height: (char.size * 2.5 * 0.4) + 'px', zIndex: '2', pointerEvents: 'none' }">
-                      <div class="pinyin-text" :style="{ fontSize: (char.size * 2.5 * 0.4 * 0.6) + 'px' }">{{ char.pinyin }}</div>
-                    </div>
-                    <!-- 辅助格线和文字内容 -->
-                    <div class="grid-and-text-container">
-                      <!-- 格线容器 -->
-                      <div v-if="char.gridType !== '无'" class="grid-container">
-                        <div v-if="char.gridType === '方格'">
-                          <div class="grid-rect outer-rect"></div>
-                        </div>
-                        <div v-else-if="char.gridType === '田字格'">
-                          <div class="grid-rect outer-rect"></div>
-                          <div class="grid-line horizontal-line middle-line"></div>
-                          <div class="grid-line vertical-line middle-line"></div>
-                        </div>
-                        <div v-else-if="char.gridType === '米字格'">
-                          <div class="grid-container">
+                      <!-- 辅助格线和文字内容 -->
+                      <div class="grid-and-text-container">
+                        <!-- 格线容器 -->
+                        <div v-if="char.gridType !== '无'" class="grid-container">
+                          <div v-if="char.gridType === '方格'">
+                            <div class="grid-rect outer-rect"></div>
+                          </div>
+                          <div v-else-if="char.gridType === '田字格'">
                             <div class="grid-rect outer-rect"></div>
                             <div class="grid-line horizontal-line middle-line"></div>
                             <div class="grid-line vertical-line middle-line"></div>
-                            <div class="grid-line diagonal-line-1"></div>
-                            <div class="grid-line diagonal-line-2"></div>
+                          </div>
+                          <div v-else-if="char.gridType === '米字格'">
+                            <div class="grid-container">
+                              <div class="grid-rect outer-rect"></div>
+                              <div class="grid-line horizontal-line middle-line"></div>
+                              <div class="grid-line vertical-line middle-line"></div>
+                              <div class="grid-line diagonal-line-1"></div>
+                              <div class="grid-line diagonal-line-2"></div>
+                            </div>
+                          </div>
+                          <div v-else-if="char.gridType === '椭圆米字格'">
+                            <div class="grid-rect outer-rect"></div>
+                            <div class="grid-line horizontal-line middle-line"></div>
+                            <div class="grid-line vertical-line middle-line"></div>
+                            <div class="grid-line diagonal-line diagonal-1"></div>
+                            <div class="grid-line diagonal-line diagonal-2"></div>
+                            <div class="grid-ellipse"></div>
+                          </div>
+                          <div v-else-if="char.gridType === '回宫格'">
+                            <div class="grid-rect outer-rect"></div>
+                            <div class="grid-rect inner-rect"></div>
                           </div>
                         </div>
-                        <div v-else-if="char.gridType === '椭圆米字格'">
-                          <div class="grid-rect outer-rect"></div>
-                          <div class="grid-line horizontal-line middle-line"></div>
-                          <div class="grid-line vertical-line middle-line"></div>
-                          <div class="grid-line diagonal-line diagonal-1"></div>
-                          <div class="grid-line diagonal-line diagonal-2"></div>
-                          <div class="grid-ellipse"></div>
-                        </div>
-                        <div v-else-if="char.gridType === '回宫格'">
-                          <div class="grid-rect outer-rect"></div>
-                          <div class="grid-rect inner-rect"></div>
+                        <!-- 文字内容 -->
+                        <div class="character-content" :style="getCharacterStyle(char)">
+                          {{ char.text }}
                         </div>
                       </div>
-                      <!-- 文字内容 -->
-                      <div class="character-content" :style="getCharacterStyle(char)">
-                        {{ char.text }}
+                    </div>
+                  </div>
+                </template>
+              </div>
+              
+              <!-- 右键菜单 -->
+              <div 
+                v-if="contextMenu.visible" 
+                class="context-menu"
+                :style="{
+                  left: `${contextMenu.x}px`,
+                  top: `${contextMenu.y}px`
+                }"
+              >
+                <div class="context-menu-item" @click="copyFromContextMenu">
+                  复制 (Ctrl+C)
+                </div>
+                <div class="context-menu-item" @click="pasteFromContextMenu" :disabled="copiedElements.length === 0">
+                  粘贴 (Ctrl+V)
+                </div>
+                <div class="context-menu-item" @click="deleteFromContextMenu" :disabled="!selectedElement && selectedElements.length === 0">
+                  删除 (Delete)
+                </div>
+
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 我的空间页面 -->
+      <div v-show="activePage === 'my-space'" class="my-space-page">
+        <div class="my-space-container">
+          <h2>我的空间</h2>
+          
+          <div class="my-space-layout">
+            <!-- 左侧竖列菜单 -->
+            <div class="my-space-sidebar">
+              <div class="sidebar-menu">
+                <div 
+                  class="menu-item" 
+                  :class="{ active: selectedMenuOption === 'info' }"
+                  @click="selectedMenuOption = 'info'"
+                >
+                  我的信息
+                </div>
+                <div 
+                  class="menu-item" 
+                  :class="{ active: selectedMenuOption === 'templates' }"
+                  @click="selectedMenuOption = 'templates'"
+                >
+                  我的模板
+                </div>
+              </div>
+            </div>
+            
+            <!-- 右侧显示区域 -->
+            <div class="my-space-content">
+              <!-- 我的信息板块 -->
+              <div v-show="selectedMenuOption === 'info'" class="my-info-section">
+                <h3>我的信息</h3>
+                <div class="info-form">
+                  <div class="info-item">
+                    <label>账户:</label>
+                    <input type="text" v-model="userInfo.account" placeholder="请输入账户" :disabled="!isEditingInfo" />
+                  </div>
+                  <div class="info-item">
+                    <label>省份:</label>
+                    <input type="text" v-model="userInfo.province" placeholder="请输入省份" :disabled="!isEditingInfo" />
+                  </div>
+                  <div class="info-item">
+                    <label>城市:</label>
+                    <input type="text" v-model="userInfo.city" placeholder="请输入城市" :disabled="!isEditingInfo" />
+                  </div>
+                  <div class="info-item">
+                    <label>学校:</label>
+                    <input type="text" v-model="userInfo.school" placeholder="请输入学校" :disabled="!isEditingInfo" />
+                  </div>
+                  <div class="info-item">
+                    <label>年级:</label>
+                    <input type="text" v-model="userInfo.grade" placeholder="请输入年级" :disabled="!isEditingInfo" />
+                  </div>
+                  <div class="info-actions">
+                    <button v-if="!isEditingInfo" class="edit-info-button" @click="toggleEditInfo">修改信息</button>
+                    <div v-else>
+                      <button class="save-info-button" @click="saveUserInfo">保存信息</button>
+                      <button class="cancel-info-button" @click="toggleEditInfo">取消</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              
+              <!-- 我的模板板块 -->
+              <div v-show="selectedMenuOption === 'templates'" class="my-templates-section">
+                <h3>我的模板</h3>
+                <div v-if="templates.length === 0" class="no-templates">
+                  暂无保存的模板
+                </div>
+                <div v-else class="templates-grid">
+                  <div 
+                    v-for="template in templates" 
+                    :key="template.id"
+                    class="template-item"
+                  >
+                    <div class="template-thumbnail">
+                      <img :src="template.thumbnail" alt="模板预览" />
+                    </div>
+                    <div class="template-info">
+                      <h4>{{ template.name }}</h4>
+                      <p v-if="template.description">{{ template.description }}</p>
+                      <div class="template-meta">
+                        <span class="template-date">{{ new Date(template.createdAt).toLocaleString() }}</span>
+                      </div>
+                      <div class="template-actions">
+                        <button @click="loadTemplate(template)" class="template-button load-button">加载</button>
+                        <button @click="deleteTemplate(template.id)" class="template-button delete-button">删除</button>
                       </div>
                     </div>
                   </div>
                 </div>
-              </template>
-            </div>
-            
-            <!-- 右键菜单 -->
-            <div 
-              v-if="contextMenu.visible" 
-              class="context-menu"
-              :style="{
-                left: `${contextMenu.x}px`,
-                top: `${contextMenu.y}px`
-              }"
-            >
-              <div class="context-menu-item" @click="copyFromContextMenu">
-                复制 (Ctrl+C)
               </div>
-              <div class="context-menu-item" @click="pasteFromContextMenu" :disabled="copiedElements.length === 0">
-                粘贴 (Ctrl+V)
-              </div>
-              <div class="context-menu-item" @click="deleteFromContextMenu" :disabled="!selectedElement && selectedElements.length === 0">
-                删除 (Delete)
-              </div>
-
             </div>
           </div>
         </div>
@@ -2921,6 +3357,81 @@ const verticalTicks = generateVerticalTicks()
           <button class="btn-export" @click="confirmExportPDF" :disabled="!pdfExportDialog.thumbnail">
             导出PDF
           </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 保存模板弹窗 -->
+    <div v-if="saveTemplateDialog.visible" class="pdf-export-dialog-overlay" @click="closeSaveTemplateDialog">
+      <div class="pdf-export-dialog" @click.stop>
+        <div class="pdf-export-dialog-header">
+          <h3>保存模板</h3>
+          <button class="close-btn" @click="closeSaveTemplateDialog">×</button>
+        </div>
+        
+        <div class="pdf-export-dialog-content">
+          <!-- 缩略图预览 -->
+          <div class="thumbnail-section">
+            <label>预览</label>
+            <div class="thumbnail-container">
+              <img v-if="saveTemplateDialog.thumbnail" :src="saveTemplateDialog.thumbnail" alt="模板预览" />
+              <div v-else class="thumbnail-loading">生成预览中...</div>
+            </div>
+          </div>
+          
+          <!-- 保存设置 -->
+          <div class="export-settings">
+            <div class="setting-item">
+              <label>模板名称</label>
+              <input 
+                type="text" 
+                v-model="saveTemplateDialog.filename" 
+                placeholder="输入模板名称"
+              />
+            </div>
+            
+            <div class="setting-item">
+              <label>描述</label>
+              <textarea 
+                v-model="saveTemplateDialog.description" 
+                placeholder="输入模板描述（可选）"
+                rows="3"
+              ></textarea>
+            </div>
+          </div>
+        </div>
+        
+        <div class="pdf-export-dialog-footer">
+          <button class="btn-cancel" @click="closeSaveTemplateDialog">取消</button>
+          <button class="btn-export" @click="saveTemplate" :disabled="!saveTemplateDialog.thumbnail || !saveTemplateDialog.filename.trim()">
+            保存模板
+          </button>
+        </div>
+      </div>
+    </div>
+    
+    <!-- 自定义提示框 -->
+    <div v-if="notification.visible" class="notification" :class="notification.type">
+      <div class="notification-content">
+        {{ notification.message }}
+      </div>
+    </div>
+    
+    <!-- 确认对话框 -->
+    <div v-if="confirmDialog.visible" class="confirm-dialog-overlay" @click="handleCancel">
+      <div class="confirm-dialog" @click.stop>
+        <div class="confirm-dialog-header">
+          <h3>{{ confirmDialog.title }}</h3>
+          <button class="close-btn" @click="handleCancel">×</button>
+        </div>
+        
+        <div class="confirm-dialog-content">
+          <p>{{ confirmDialog.message }}</p>
+        </div>
+        
+        <div class="confirm-dialog-footer">
+          <button class="btn-cancel" @click="handleCancel">{{ confirmDialog.cancelText }}</button>
+          <button class="btn-confirm" @click="handleConfirm">{{ confirmDialog.confirmText }}</button>
         </div>
       </div>
     </div>
@@ -3043,6 +3554,316 @@ body {
   display: flex;
   align-items: flex-start;
   justify-content: flex-start;
+}
+
+/* 我的空间页面样式 */
+.my-space-page {
+  flex: 1;
+  padding: 20px;
+  overflow-y: auto;
+  background-color: #f5f5f5;
+}
+
+.my-space-container {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.my-space-container h2 {
+  font-size: 24px;
+  margin-bottom: 30px;
+  color: #333;
+  text-align: center;
+}
+
+/* 我的空间布局 */
+.my-space-layout {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+/* 右侧内容区域 */
+.my-space-content {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 左侧侧边栏 */
+.my-space-sidebar {
+  width: 180px;
+  background-color: #fff;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  padding: 20px 0;
+}
+
+/* 侧边栏菜单 */
+.sidebar-menu {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 菜单项 */
+.menu-item {
+  padding: 12px 20px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-size: 14px;
+  font-weight: 500;
+  color: #666;
+  border-left: 3px solid transparent;
+}
+
+.menu-item:hover {
+  background-color: #f5f5f5;
+  color: #333;
+}
+
+.menu-item.active {
+  background-color: #e8f5e8;
+  color: #4CAF50;
+  border-left-color: #4CAF50;
+}
+
+.my-info-section {
+  background-color: #fff;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  padding: 20px;
+  margin-bottom: 30px;
+}
+
+.my-info-section h3 {
+  font-size: 18px;
+  margin-bottom: 20px;
+  color: #555;
+  border-bottom: 1px solid #ddd;
+  padding-bottom: 10px;
+}
+
+.info-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 15px;
+  margin-bottom: 20px;
+}
+
+.info-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.info-item label {
+  font-size: 14px;
+  color: #666;
+  font-weight: 500;
+}
+
+.info-item input {
+  padding: 8px 12px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 14px;
+  transition: all 0.3s ease;
+}
+
+.info-item input:focus {
+  outline: none;
+  border-color: #4CAF50;
+  box-shadow: 0 0 0 2px rgba(76, 175, 80, 0.1);
+}
+
+.info-item input:disabled {
+  background-color: #f8f9fa;
+  border: 1px solid #e9ecef;
+  color: #495057;
+  font-weight: 500;
+  cursor: default;
+}
+
+.info-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 10px;
+  justify-content: flex-start;
+  align-items: center;
+}
+
+.edit-info-button {
+  padding: 10px 20px;
+  border: 1px solid #4CAF50;
+  border-radius: 4px;
+  background-color: white;
+  color: #4CAF50;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  text-align: center;
+}
+
+.edit-info-button:hover {
+  background-color: #f0f9f0;
+  border-color: #45a049;
+}
+
+.save-info-button {
+  padding: 10px 20px;
+  border: none;
+  border-radius: 4px;
+  background-color: #4CAF50;
+  color: white;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.3s ease;
+  text-align: center;
+}
+
+.save-info-button:hover {
+  background-color: #45a049;
+}
+
+.cancel-info-button {
+  padding: 10px 20px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  background-color: white;
+  color: #333;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  text-align: center;
+}
+
+.cancel-info-button:hover {
+  background-color: #f5f5f5;
+  border-color: #999;
+}
+
+.my-templates-section {
+  background-color: #fff;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  padding: 20px;
+  margin-bottom: 30px;
+}
+
+.my-templates-section h3 {
+  font-size: 18px;
+  margin-bottom: 20px;
+  color: #555;
+  border-bottom: 1px solid #ddd;
+  padding-bottom: 10px;
+}
+
+.no-templates {
+  text-align: center;
+  padding: 60px 20px;
+  color: #999;
+  background-color: #fff;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+.templates-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 20px;
+}
+
+.template-item {
+  background-color: #fff;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  overflow: hidden;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.template-item:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 5px 15px rgba(0, 0, 0, 0.15);
+}
+
+.template-thumbnail {
+  width: 100%;
+  height: 180px;
+  overflow: hidden;
+  background-color: #f0f0f0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.template-thumbnail img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  transition: transform 0.3s ease;
+}
+
+.template-item:hover .template-thumbnail img {
+  transform: scale(1.05);
+}
+
+.template-info {
+  padding: 15px;
+}
+
+.template-info h4 {
+  font-size: 16px;
+  margin-bottom: 8px;
+  color: #333;
+}
+
+.template-info p {
+  font-size: 14px;
+  margin-bottom: 10px;
+  color: #666;
+  line-height: 1.4;
+}
+
+.template-meta {
+  font-size: 12px;
+  color: #999;
+  margin-bottom: 15px;
+}
+
+.template-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.template-button {
+  flex: 1;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.load-button {
+  background-color: #4CAF50;
+  color: white;
+}
+
+.load-button:hover {
+  background-color: #45a049;
+}
+
+.delete-button {
+  background-color: #f44336;
+  color: white;
+}
+
+.delete-button:hover {
+  background-color: #da190b;
 }
 
 .ruler-container {
@@ -3563,6 +4384,156 @@ body {
   color: #999;
   font-style: italic;
   margin-top: 20px;
+}
+
+/* 自定义通知框样式 */
+.notification {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  padding: 16px 20px;
+  border-radius: 8px;
+  color: white;
+  font-size: 14px;
+  font-weight: 500;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  z-index: 1000;
+  animation: slideIn 0.3s ease-out;
+  max-width: 300px;
+  word-wrap: break-word;
+}
+
+.notification.success {
+  background-color: #4CAF50;
+}
+
+.notification.error {
+  background-color: #f44336;
+}
+
+.notification.info {
+  background-color: #2196F3;
+}
+
+.notification-content {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+/* 确认对话框样式 */
+.confirm-dialog-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+}
+
+.confirm-dialog {
+  background-color: white;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  width: 400px;
+  max-width: 90%;
+  overflow: hidden;
+  animation: fadeIn 0.3s ease-out;
+}
+
+.confirm-dialog-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 20px;
+  border-bottom: 1px solid #e0e0e0;
+  background-color: #f5f5f5;
+}
+
+.confirm-dialog-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #333;
+}
+
+.confirm-dialog-content {
+  padding: 24px 20px;
+  text-align: center;
+}
+
+.confirm-dialog-content p {
+  margin: 0;
+  font-size: 14px;
+  color: #666;
+  line-height: 1.5;
+}
+
+.confirm-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 16px 20px;
+  border-top: 1px solid #e0e0e0;
+  background-color: #f5f5f5;
+}
+
+.btn-cancel {
+  padding: 8px 16px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  background-color: white;
+  color: #333;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.2s ease;
+}
+
+.btn-cancel:hover {
+  background-color: #f5f5f5;
+  border-color: #adb5bd;
+}
+
+.btn-confirm {
+  padding: 8px 16px;
+  border: 1px solid #f44336;
+  border-radius: 4px;
+  background-color: #f44336;
+  color: white;
+  cursor: pointer;
+  font-size: 14px;
+  transition: all 0.2s ease;
+}
+
+.btn-confirm:hover {
+  background-color: #da190b;
+  border-color: #c62828;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* 辅助格线样式 */
