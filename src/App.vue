@@ -181,7 +181,57 @@ const userInfo = ref({
 const isEditingInfo = ref(false)
 
 // 当前选中的菜单选项
-const selectedMenuOption = ref('info') // info, templates
+const selectedMenuOption = ref('info') // info, templates, published, collections
+
+// 资料站相关状态
+const resourceStationTemplates = ref([]) // 资料站模板列表
+const isPublishing = ref(false) // 发布状态
+const userPublishedTemplates = ref([]) // 用户已发布的模板
+const userCollections = ref([]) // 用户收藏的模板
+
+// 标签选项
+const gradeOptions = ['幼儿园', '一年级', '二年级', '三年级', '四年级', '五年级', '六年级', '初一', '初二', '初三', '高一', '高二', '高三']
+const subjectOptions = ['语文', '数学', '外语', '美术']
+const typeOptions = ['字帖', '笔记', '练习', '试题']
+const provinceOptions = ['北京市', '上海市', '广东省', '江苏省', '浙江省', '四川省', '湖北省', '湖南省', '山东省', '河南省', '河北省', '辽宁省', '吉林省', '黑龙江省', '安徽省', '福建省', '江西省', '广西壮族自治区', '海南省', '重庆市', '贵州省', '云南省', '西藏自治区', '陕西省', '甘肃省', '青海省', '宁夏回族自治区', '新疆维吾尔自治区', '内蒙古自治区', '山西省', '天津市']
+
+// 城市选项（示例，实际应用中可能需要更完整的城市数据）
+const cityOptions = {
+  '北京市': ['北京市'],
+  '上海市': ['上海市'],
+  '广东省': ['广州市', '深圳市', '东莞市', '佛山市', '珠海市', '中山市', '汕头市', '惠州市', '湛江市', '江门市', '肇庆市', '茂名市', '揭阳市', '清远市', '韶关市', '阳江市', '梅州市', '潮州市', '河源市', '汕尾市', '云浮市'],
+  '江苏省': ['南京市', '苏州市', '无锡市', '常州市', '南通市', '徐州市', '连云港市', '淮安市', '盐城市', '扬州市', '镇江市', '泰州市', '宿迁市'],
+  '浙江省': ['杭州市', '宁波市', '温州市', '嘉兴市', '湖州市', '绍兴市', '金华市', '衢州市', '舟山市', '台州市', '丽水市']
+}
+
+// 筛选条件
+const filterOptions = ref({
+  grade: '',
+  subject: '',
+  province: '',
+  city: '',
+  type: '',
+  year: ''
+})
+
+// 搜索关键词
+const searchKeyword = ref('')
+
+// 发布模板表单
+const publishForm = ref({
+  grade: '',
+  subject: '',
+  province: '',
+  city: '',
+  school: '',
+  type: ''
+})
+
+// 发布模板弹窗状态
+const publishDialog = ref({
+  visible: false,
+  templateId: null
+})
 
 // 操作历史记录
 const history = ref([])
@@ -2112,6 +2162,8 @@ onMounted(() => {
   initTemplates()
   // 加载用户信息
   loadUserInfo()
+  // 初始化资料站数据
+  initResourceStation()
 })
 
 // 清理事件监听器
@@ -2665,6 +2717,236 @@ const loadUserInfo = () => {
   }
 }
 
+// 加载资料站模板
+const loadResourceStationTemplates = () => {
+  const savedTemplates = localStorage.getItem('shutie-resource-station-templates')
+  if (savedTemplates) {
+    try {
+      resourceStationTemplates.value = JSON.parse(savedTemplates)
+    } catch (error) {
+      console.error('Failed to load resource station templates:', error)
+    }
+  }
+}
+
+// 加载用户发布的模板
+const loadUserPublishedTemplates = () => {
+  const savedPublished = localStorage.getItem('shutie-user-published-templates')
+  if (savedPublished) {
+    try {
+      userPublishedTemplates.value = JSON.parse(savedPublished)
+    } catch (error) {
+      console.error('Failed to load user published templates:', error)
+    }
+  }
+}
+
+// 加载用户收藏的模板
+const loadUserCollections = () => {
+  const savedCollections = localStorage.getItem('shutie-user-collections')
+  if (savedCollections) {
+    try {
+      userCollections.value = JSON.parse(savedCollections)
+    } catch (error) {
+      console.error('Failed to load user collections:', error)
+    }
+  }
+}
+
+// 发布模板到资料站
+const publishTemplate = () => {
+  if (!publishDialog.value.templateId) return
+  
+  const template = templates.value.find(t => t.id === publishDialog.value.templateId)
+  if (!template) return
+  
+  const publishedTemplate = {
+    ...template,
+    author: userInfo.value.account || '匿名用户',
+    publishDate: new Date().toISOString(),
+    views: 0,
+    saves: 0,
+    tags: {
+      grade: publishForm.value.grade,
+      subject: publishForm.value.subject,
+      province: publishForm.value.province,
+      city: publishForm.value.city,
+      school: publishForm.value.school,
+      type: publishForm.value.type
+    }
+  }
+  
+  // 添加到资料站模板列表
+  resourceStationTemplates.value.unshift(publishedTemplate)
+  
+  // 添加到用户发布列表
+  userPublishedTemplates.value.unshift(publishedTemplate)
+  
+  // 保存到本地存储
+  localStorage.setItem('shutie-resource-station-templates', JSON.stringify(resourceStationTemplates.value))
+  localStorage.setItem('shutie-user-published-templates', JSON.stringify(userPublishedTemplates.value))
+  
+  // 关闭弹窗
+  publishDialog.value.visible = false
+  
+  // 显示成功提示
+  showNotification('模板发布成功！')
+}
+
+// 打开发布模板弹窗
+const openPublishDialog = (templateId) => {
+  publishDialog.value = {
+    visible: true,
+    templateId: templateId
+  }
+  
+  // 重置发布表单
+  publishForm.value = {
+    grade: '',
+    subject: '',
+    province: '',
+    city: '',
+    school: '',
+    type: ''
+  }
+}
+
+// 关闭发布模板弹窗
+const closePublishDialog = () => {
+  publishDialog.value.visible = false
+  publishDialog.value.templateId = null
+}
+
+// 收藏模板
+const collectTemplate = (template) => {
+  // 检查是否已经收藏
+  const isCollected = userCollections.value.some(t => t.id === template.id)
+  if (isCollected) {
+    showNotification('该模板已收藏！')
+    return
+  }
+  
+  // 添加到收藏列表
+  userCollections.value.unshift(template)
+  
+  // 保存到本地存储
+  localStorage.setItem('shutie-user-collections', JSON.stringify(userCollections.value))
+  
+  // 显示成功提示
+  showNotification('模板收藏成功！')
+}
+
+// 保存资料站模板到我的模板
+const saveResourceTemplate = (template) => {
+  showConfirmDialog({
+    title: '确认保存',
+    message: '确定要保存该模板到我的模板吗？',
+    confirmText: '确定',
+    cancelText: '取消',
+    onConfirm: () => {
+      // 创建模板数据
+      const newTemplate = {
+        id: generateUniqueId(),
+        name: template.name,
+        description: template.description,
+        thumbnail: template.thumbnail,
+        canvasSize: { ...template.canvasSize },
+        characters: JSON.parse(JSON.stringify(template.characters)),
+        createdAt: new Date().toISOString(),
+        author: template.author
+      }
+      
+      // 添加到模板列表
+      templates.value.unshift(newTemplate)
+      
+      // 保存到本地存储
+      localStorage.setItem('shutie-templates', JSON.stringify(templates.value))
+      
+      // 显示成功提示
+      showNotification('模板保存成功！')
+    }
+  })
+}
+
+// 搜索资料站模板
+const searchResourceTemplates = (templates) => {
+  if (!searchKeyword.value) {
+    return templates
+  }
+  
+  const keyword = searchKeyword.value.toLowerCase()
+  return templates.filter(template => {
+    // 搜索标题
+    if (template.name.toLowerCase().includes(keyword)) return true
+    // 搜索描述
+    if (template.description && template.description.toLowerCase().includes(keyword)) return true
+    // 搜索标签
+    if (template.tags) {
+      for (const [key, value] of Object.entries(template.tags)) {
+        if (value && value.toLowerCase().includes(keyword)) return true
+      }
+    }
+    return false
+  })
+}
+
+// 筛选资料站模板
+const filterResourceTemplates = () => {
+  let filteredTemplates = resourceStationTemplates.value
+  
+  // 按年级筛选
+  if (filterOptions.value.grade) {
+    filteredTemplates = filteredTemplates.filter(template => 
+      template.tags && template.tags.grade === filterOptions.value.grade
+    )
+  }
+  
+  // 按学科筛选
+  if (filterOptions.value.subject) {
+    filteredTemplates = filteredTemplates.filter(template => 
+      template.tags && template.tags.subject === filterOptions.value.subject
+    )
+  }
+  
+  // 按省份筛选
+  if (filterOptions.value.province) {
+    filteredTemplates = filteredTemplates.filter(template => 
+      template.tags && template.tags.province === filterOptions.value.province
+    )
+  }
+  
+  // 按城市筛选
+  if (filterOptions.value.city) {
+    filteredTemplates = filteredTemplates.filter(template => 
+      template.tags && template.tags.city === filterOptions.value.city
+    )
+  }
+  
+  // 按类型筛选
+  if (filterOptions.value.type) {
+    filteredTemplates = filteredTemplates.filter(template => 
+      template.tags && template.tags.type === filterOptions.value.type
+    )
+  }
+  
+  // 按搜索关键词筛选
+  filteredTemplates = searchResourceTemplates(filteredTemplates)
+  
+  return filteredTemplates
+}
+
+// 计算属性：筛选和搜索后的模板列表
+const filteredAndSearchedTemplates = computed(() => {
+  return filterResourceTemplates()
+})
+
+// 初始化资料站数据
+const initResourceStation = () => {
+  loadResourceStationTemplates()
+  loadUserPublishedTemplates()
+  loadUserCollections()
+}
+
 // 显示提示框
 const showNotification = (message, type = 'success') => {
   notification.value = {
@@ -2721,6 +3003,7 @@ const verticalTicks = generateVerticalTicks()
       <div class="toolbar-buttons">
         <button @click="activePage = 'design'" :class="['toolbar-button', { 'active': activePage === 'design' }]">设计</button>
         <button @click="activePage = 'my-space'" :class="['toolbar-button', { 'active': activePage === 'my-space' }]">我的空间</button>
+        <button @click="activePage = 'resource-station'" :class="['toolbar-button', { 'active': activePage === 'resource-station' }]">资料站</button>
         <button v-show="activePage === 'design'" @click="openSaveTemplateDialog" class="toolbar-button">保存模板</button>
         <button v-show="activePage === 'design'" @click="undo" :disabled="historyIndex <= 0" class="toolbar-button">撤销</button>
         <button v-show="activePage === 'design'" @click="deleteElement" :disabled="!selectedElement && selectedElements.length === 0" class="toolbar-button">删除选中</button>
@@ -3210,6 +3493,20 @@ const verticalTicks = generateVerticalTicks()
                 >
                   我的模板
                 </div>
+                <div 
+                  class="menu-item" 
+                  :class="{ active: selectedMenuOption === 'published' }"
+                  @click="selectedMenuOption = 'published'"
+                >
+                  我的发布
+                </div>
+                <div 
+                  class="menu-item" 
+                  :class="{ active: selectedMenuOption === 'collections' }"
+                  @click="selectedMenuOption = 'collections'"
+                >
+                  我的收藏
+                </div>
               </div>
             </div>
             
@@ -3237,7 +3534,10 @@ const verticalTicks = generateVerticalTicks()
                   </div>
                   <div class="info-item">
                     <label>年级:</label>
-                    <input type="text" v-model="userInfo.grade" placeholder="请输入年级" :disabled="!isEditingInfo" />
+                    <select v-model="userInfo.grade" class="filter-select" :disabled="!isEditingInfo">
+                      <option value="">请选择</option>
+                      <option v-for="grade in gradeOptions" :key="grade" :value="grade">{{ grade }}</option>
+                    </select>
                   </div>
                   <div class="info-actions">
                     <button v-if="!isEditingInfo" class="edit-info-button" @click="toggleEditInfo">修改信息</button>
@@ -3263,6 +3563,7 @@ const verticalTicks = generateVerticalTicks()
                   >
                     <div class="template-thumbnail">
                       <img :src="template.thumbnail" alt="模板预览" />
+                      <div v-if="userPublishedTemplates.some(t => t.originalId === template.id)" class="published-badge">已发布</div>
                     </div>
                     <div class="template-info">
                       <h4>{{ template.name }}</h4>
@@ -3272,9 +3573,162 @@ const verticalTicks = generateVerticalTicks()
                       </div>
                       <div class="template-actions">
                         <button @click="loadTemplate(template)" class="template-button load-button">加载</button>
+                        <button @click="openPublishDialog(template.id)" class="template-button publish-button">发布</button>
                         <button @click="deleteTemplate(template.id)" class="template-button delete-button">删除</button>
                       </div>
                     </div>
+                  </div>
+                </div>
+              </div>
+              
+              <!-- 我的发布板块 -->
+              <div v-show="selectedMenuOption === 'published'" class="my-templates-section">
+                <h3>我的发布</h3>
+                <div v-if="userPublishedTemplates.length === 0" class="no-templates">
+                  暂无发布的模板
+                </div>
+                <div v-else class="templates-grid">
+                  <div 
+                    v-for="template in userPublishedTemplates" 
+                    :key="template.id"
+                    class="template-item"
+                  >
+                    <div class="template-thumbnail">
+                      <img :src="template.thumbnail" alt="模板预览" />
+                      <div class="published-badge">已发布</div>
+                    </div>
+                    <div class="template-info">
+                      <h4>{{ template.name }}</h4>
+                      <p v-if="template.description">{{ template.description }}</p>
+                      <div class="template-meta">
+                        <span class="template-date">{{ new Date(template.publishDate).toLocaleString() }}</span>
+                        <span class="template-stats">浏览: {{ template.views }} | 保存: {{ template.saves }}</span>
+                      </div>
+                      <div class="template-actions">
+                        <button @click="loadTemplate(template)" class="template-button load-button">加载</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              
+              <!-- 我的收藏板块 -->
+              <div v-show="selectedMenuOption === 'collections'" class="my-templates-section">
+                <h3>我的收藏</h3>
+                <div v-if="userCollections.length === 0" class="no-templates">
+                  暂无收藏的模板
+                </div>
+                <div v-else class="templates-grid">
+                  <div 
+                    v-for="template in userCollections" 
+                    :key="template.id"
+                    class="template-item"
+                  >
+                    <div class="template-thumbnail">
+                      <img :src="template.thumbnail" alt="模板预览" />
+                    </div>
+                    <div class="template-info">
+                      <h4>{{ template.name }}</h4>
+                      <p v-if="template.description">{{ template.description }}</p>
+                      <div class="template-meta">
+                        <span class="template-author">作者: {{ template.author }}</span>
+                        <span class="template-date">{{ new Date(template.publishDate).toLocaleString() }}</span>
+                      </div>
+                      <div class="template-actions">
+                        <button @click="loadTemplate(template)" class="template-button load-button">加载</button>
+                        <button @click="saveResourceTemplate(template)" class="template-button save-button">保存</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- 资料站页面 -->
+      <div v-show="activePage === 'resource-station'" class="resource-station-page">
+        <div class="resource-station-container">
+          <h2>资料站</h2>
+          
+          <!-- 搜索和筛选区域 -->
+          <div class="resource-station-filters">
+            <div class="search-box">
+              <input type="text" v-model="searchKeyword" placeholder="搜索模板..." class="search-input" />
+              <button class="search-button">搜索</button>
+            </div>
+            
+            <div class="filter-options">
+              <div class="filter-item">
+                <label>年级:</label>
+                <select v-model="filterOptions.grade" class="filter-select">
+                  <option value="">全部</option>
+                  <option v-for="grade in gradeOptions" :key="grade" :value="grade">{{ grade }}</option>
+                </select>
+              </div>
+              
+              <div class="filter-item">
+                <label>学科:</label>
+                <select v-model="filterOptions.subject" class="filter-select">
+                  <option value="">全部</option>
+                  <option v-for="subject in subjectOptions" :key="subject" :value="subject">{{ subject }}</option>
+                </select>
+              </div>
+              
+              <div class="filter-item">
+                <label>省份:</label>
+                <select v-model="filterOptions.province" class="filter-select" @change="filterOptions.city = ''">
+                  <option value="">全部</option>
+                  <option v-for="province in provinceOptions" :key="province" :value="province">{{ province }}</option>
+                </select>
+              </div>
+              
+              <div class="filter-item">
+                <label>城市:</label>
+                <select v-model="filterOptions.city" class="filter-select" :disabled="!filterOptions.province">
+                  <option value="">全部</option>
+                  <option v-for="city in cityOptions[filterOptions.province] || []" :key="city" :value="city">{{ city }}</option>
+                </select>
+              </div>
+              
+              <div class="filter-item">
+                <label>类型:</label>
+                <select v-model="filterOptions.type" class="filter-select">
+                  <option value="">全部</option>
+                  <option v-for="type in typeOptions" :key="type" :value="type">{{ type }}</option>
+                </select>
+              </div>
+            </div>
+          </div>
+          
+          <!-- 模板列表 -->
+          <div class="resource-station-templates">
+            <h3>模板列表</h3>
+            <div v-if="filteredAndSearchedTemplates.length === 0" class="no-templates">
+              暂无符合条件的模板
+            </div>
+            <div v-else class="templates-grid">
+              <div 
+                v-for="template in filteredAndSearchedTemplates" 
+                :key="template.id"
+                class="template-item"
+              >
+                <div class="template-thumbnail">
+                  <img :src="template.thumbnail" alt="模板预览" />
+                </div>
+                <div class="template-info">
+                  <h4>{{ template.name }}</h4>
+                  <p v-if="template.description">{{ template.description }}</p>
+                  <div class="template-meta">
+                    <span class="template-author">作者: {{ template.author }}</span>
+                    <span class="template-date">{{ new Date(template.publishDate).toLocaleString() }}</span>
+                    <span class="template-stats">浏览: {{ template.views }} | 保存: {{ template.saves }}</span>
+                  </div>
+                  <div class="template-actions">
+                    <button @click="loadTemplate(template)" class="template-button load-button">预览</button>
+                    <button @click="collectTemplate(template)" class="template-button collect-button">收藏</button>
+                    <button @click="saveResourceTemplate(template)" class="template-button save-button">保存</button>
                   </div>
                 </div>
               </div>
@@ -3432,6 +3886,71 @@ const verticalTicks = generateVerticalTicks()
         <div class="confirm-dialog-footer">
           <button class="btn-cancel" @click="handleCancel">{{ confirmDialog.cancelText }}</button>
           <button class="btn-confirm" @click="handleConfirm">{{ confirmDialog.confirmText }}</button>
+        </div>
+      </div>
+    </div>
+    
+    <!-- 发布模板弹窗 -->
+    <div v-if="publishDialog.visible" class="pdf-export-dialog-overlay" @click="closePublishDialog">
+      <div class="pdf-export-dialog" @click.stop>
+        <div class="pdf-export-dialog-header">
+          <h3>发布模板</h3>
+          <button class="close-btn" @click="closePublishDialog">×</button>
+        </div>
+        
+        <div class="pdf-export-dialog-content">
+          <!-- 发布表单 -->
+          <div class="publish-form">
+            <div class="publish-form-item">
+              <label>年级:</label>
+              <select v-model="publishForm.grade" class="publish-form-select">
+                <option value="">请选择</option>
+                <option v-for="grade in gradeOptions" :key="grade" :value="grade">{{ grade }}</option>
+              </select>
+            </div>
+            
+            <div class="publish-form-item">
+              <label>学科:</label>
+              <select v-model="publishForm.subject" class="publish-form-select">
+                <option value="">请选择</option>
+                <option v-for="subject in subjectOptions" :key="subject" :value="subject">{{ subject }}</option>
+              </select>
+            </div>
+            
+            <div class="publish-form-item">
+              <label>省份:</label>
+              <select v-model="publishForm.province" class="publish-form-select" @change="publishForm.city = ''">
+                <option value="">请选择</option>
+                <option v-for="province in provinceOptions" :key="province" :value="province">{{ province }}</option>
+              </select>
+            </div>
+            
+            <div class="publish-form-item">
+              <label>城市:</label>
+              <select v-model="publishForm.city" class="publish-form-select" :disabled="!publishForm.province">
+                <option value="">请选择</option>
+                <option v-for="city in cityOptions[publishForm.province] || []" :key="city" :value="city">{{ city }}</option>
+              </select>
+            </div>
+            
+            <div class="publish-form-item">
+              <label>学校:</label>
+              <input type="text" v-model="publishForm.school" placeholder="请输入学校" class="publish-form-input" />
+            </div>
+            
+            <div class="publish-form-item">
+              <label>类型:</label>
+              <select v-model="publishForm.type" class="publish-form-select">
+                <option value="">请选择</option>
+                <option v-for="type in typeOptions" :key="type" :value="type">{{ type }}</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        
+        <div class="pdf-export-dialog-footer">
+          <button class="btn-cancel" @click="closePublishDialog">取消</button>
+          <button class="btn-confirm" @click="publishTemplate" :disabled="!publishForm.grade || !publishForm.subject || !publishForm.province || !publishForm.city || !publishForm.type">发布</button>
         </div>
       </div>
     </div>
@@ -3742,6 +4261,238 @@ body {
 .cancel-info-button:hover {
   background-color: #f5f5f5;
   border-color: #999;
+}
+
+/* 资料站页面样式 */
+.resource-station-page {
+  flex: 1;
+  padding: 20px;
+  overflow-y: auto;
+  background-color: #f5f5f5;
+}
+
+.resource-station-container {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.resource-station-container h2 {
+  font-size: 24px;
+  margin-bottom: 30px;
+  color: #333;
+  text-align: center;
+}
+
+/* 搜索和筛选区域 */
+.resource-station-filters {
+  background-color: #fff;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  padding: 20px;
+  margin-bottom: 30px;
+}
+
+.search-box {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.search-input {
+  flex: 1;
+  padding: 8px 12px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.search-button {
+  padding: 8px 20px;
+  border: none;
+  border-radius: 4px;
+  background-color: #4CAF50;
+  color: white;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.3s ease;
+}
+
+.search-button:hover {
+  background-color: #45a049;
+}
+
+.filter-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 15px;
+}
+
+.filter-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.filter-item label {
+  font-size: 14px;
+  color: #666;
+  font-weight: 500;
+}
+
+.filter-select {
+  padding: 8px 12px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 14px;
+  background-color: white;
+  color: #333;
+  min-width: 100px;
+}
+
+.filter-select option {
+  padding: 8px 12px;
+  font-size: 14px;
+  color: #333;
+  background-color: white;
+}
+
+.filter-select option:hover {
+  background-color: #f0f9f0;
+  color: #4CAF50;
+}
+
+/* 发布表单中的下拉框 */
+.publish-form-select {
+  padding: 8px 12px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 14px;
+  background-color: white;
+  color: #333;
+  min-width: 100px;
+}
+
+.publish-form-select option {
+  padding: 8px 12px;
+  font-size: 14px;
+  color: #333;
+  background-color: white;
+}
+
+.publish-form-select option:hover {
+  background-color: #f0f9f0;
+  color: #4CAF50;
+}
+
+/* 资料站模板列表 */
+.resource-station-templates {
+  background-color: #fff;
+  border-radius: 8px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  padding: 20px;
+  margin-bottom: 30px;
+}
+
+.resource-station-templates h3 {
+  font-size: 18px;
+  margin-bottom: 20px;
+  color: #555;
+  border-bottom: 1px solid #ddd;
+  padding-bottom: 10px;
+}
+
+/* 发布表单样式 */
+.publish-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 15px;
+}
+
+.publish-form-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.publish-form-item label {
+  font-size: 14px;
+  color: #666;
+  font-weight: 500;
+}
+
+.publish-form-select,
+.publish-form-input {
+  padding: 8px 12px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+/* 模板卡片样式扩展 */
+.template-thumbnail {
+  position: relative;
+  width: 100%;
+  height: 180px;
+  overflow: hidden;
+  background-color: #f0f0f0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.published-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  background-color: #4CAF50;
+  color: white;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.template-author {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 13px;
+  color: #666;
+}
+
+.template-stats {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+  color: #999;
+}
+
+/* 按钮样式扩展 */
+.publish-button {
+  background-color: #2196F3;
+  color: white;
+}
+
+.publish-button:hover {
+  background-color: #0b7dda;
+}
+
+.collect-button {
+  background-color: #ff9800;
+  color: white;
+}
+
+.collect-button:hover {
+  background-color: #e68a00;
+}
+
+.save-button {
+  background-color: #9c27b0;
+  color: white;
+}
+
+.save-button:hover {
+  background-color: #7b1fa2;
 }
 
 .my-templates-section {
