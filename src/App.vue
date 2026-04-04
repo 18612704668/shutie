@@ -12,7 +12,8 @@ const gridTypes = ['无', '方格', '田字格', '米字格', '椭圆米字格',
 // 组件类型定义
 const componentTypes = {
   SINGLE_CHAR: '单字组件',
-  TRACE_CHAR: '描红组件'
+  TRACE_CHAR: '描红组件',
+  EMOJI_CHAR: 'emoji组件'
 }
 
 // 组件库
@@ -54,6 +55,22 @@ const componentLibrary = ref([
       traceCount: 4,
       gridCount: 6 // 框格总数，默认为6个
     }
+  },
+  {
+    id: 'emoji-char',
+    name: 'emoji组件',
+    type: componentTypes.EMOJI_CHAR,
+    description: 'emoji表情组件，支持自由缩放和编辑',
+    icon: '😊',
+    defaultProps: {
+      text: '😊',
+      size: 100,
+      color: '#000000',
+      opacity: 100,
+      gridType: '无',
+      showPinyinGrid: false,
+      autoFillPinyin: false
+    }
   }
   // 这里可以添加更多组件
 ])
@@ -81,6 +98,33 @@ const selectedElement = ref(null)
 // 字体选项
 const fontOptions = ['楷体', '宋体', '黑体', '微软雅黑', 'Arial']
 
+// emoji选项（分类）
+const emojiCategories = [
+  {
+    name: '表情',
+    emojis: ['😊', '😂', '😍', '🤔', '😢', '😎', '🤣', '😭', '😡', '🤗', '😴', '🤩', '🤯', '😷', '😳', '😵', '🤠', '😇', '🙃', '😌']
+  },
+  {
+    name: '手势',
+    emojis: ['👍', '👎', '👌', '✌️', '🤝', '🤞', '✋', '🤟', '🤘', '🤙', '👏', '🙌', '💪', '👊', '✊', '🤛', '🤜', '🤲', '🙏', '🤝']
+  },
+  {
+    name: '物品',
+    emojis: ['🎁', '🎈', '🎉', '🎊', '🎯', '🎨', '🎭', '🎪', '🎬', '🎤', '🎧', '🎼', '🎹', '🎻', '🎵', '🎶', '🎸', '🎺', '🎷', '🎹']
+  },
+  {
+    name: '动物',
+    emojis: ['🐶', '🐱', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐸', '🐵', '🐔', '🐧', '🐦', '🐤', '🐣']
+  },
+  {
+    name: '食物',
+    emojis: ['🍎', '🍊', '🍋', '🍌', '🍉', '🍇', '🍓', '🍈', '🍒', '🍑', '🍍', '🥥', '🥝', '🍅', '🥑', '🥦', '🥬', '🥒', '🌽', '🥕']
+  }
+]
+
+// 当前选中的表情分类
+const selectedEmojiCategory = ref(0)
+
 // 拖拽状态
 const dragState = ref({
   isDragging: false,
@@ -88,7 +132,8 @@ const dragState = ref({
   startX: 0,
   startY: 0,
   offsetX: 0,
-  offsetY: 0
+  offsetY: 0,
+  elementStartPositions: new Map()
 })
 
 // 框选状态
@@ -278,6 +323,37 @@ const canvasDragState = ref({
   startOffsetY: 0
 })
 
+// 页面布局网格配置
+const layoutGridConfig = ref({
+  enabled: false,
+  snapEnabled: false,
+  type: 'line',
+  gridSize: 20,
+  offsetX: 0,
+  offsetY: 0,
+  snapThreshold: 10,
+  snapMode: 'edge',
+  snapToEdge: true,
+  snapToCenter: false,
+  gridColor: 'rgba(200, 200, 200, 0.4)',
+  gridLineWidth: 1,
+  showGuideLines: true,
+  guideLineColor: '#1890ff',
+  showDistanceLabel: true
+})
+
+// 辅助参考线状态
+const guideLinesState = ref({
+  // 是否显示参考线
+  visible: false,
+  // 水平参考线（对齐其他元素的y坐标）
+  horizontal: [],
+  // 垂直参考线（对齐其他元素的x坐标）
+  vertical: [],
+  // 距离标注
+  distanceLabels: []
+})
+
 // 画布样式
 const canvasStyle = computed(() => {
   return {
@@ -341,6 +417,27 @@ const zoomCanvas = (delta) => {
   const newScale = canvasScale.value + delta
   if (newScale >= 0.3 && newScale <= 2) {
     canvasScale.value = newScale
+  }
+}
+
+// 恢复网格默认配置
+const resetLayoutGridConfig = () => {
+  layoutGridConfig.value = {
+    enabled: false,
+    snapEnabled: false,
+    type: 'line',
+    gridSize: 20,
+    offsetX: 0,
+    offsetY: 0,
+    snapThreshold: 10,
+    snapMode: 'edge',
+    snapToEdge: true,
+    snapToCenter: false,
+    gridColor: 'rgba(200, 200, 200, 0.4)',
+    gridLineWidth: 1,
+    showGuideLines: true,
+    guideLineColor: '#1890ff',
+    showDistanceLabel: true
   }
 }
 
@@ -797,6 +894,23 @@ const addComponentFromLibrary = (componentId, x = 100, y = 200) => {
       
       // 初始化笔画顺序
       initStrokeOrder(firstChar)
+    } else if (component.type === componentTypes.EMOJI_CHAR) {
+      // emoji组件：创建单个emoji元素
+      const newChar = {
+        id: generateUniqueId(),
+        ...component.defaultProps,
+        x: x,
+        y: y,
+        componentType: component.type
+      }
+      
+      const newElement = {
+        id: generateUniqueId(),
+        chars: [newChar]
+      }
+      characters.value.push(newElement)
+      selectedElement.value = newChar
+      selectedElements.value = [newChar]
     } else {
       // 单字组件：创建单个文字元素
       const newChar = {
@@ -901,7 +1015,7 @@ const handleDrop = (event) => {
     x = Math.min(canvasSize.value.width - 100, x) // 100是元素的估计宽度
     y = Math.min(canvasSize.value.height - 100, y) // 100是元素的估计高度
     
-    const componentId = event.dataTransfer.getData('text/plain')
+    const componentId = componentDragState.value.componentId
     if (componentId) {
       addComponentFromLibrary(componentId, x, y)
     }
@@ -1426,11 +1540,8 @@ const getCharacterStyle = (element) => {
   const fontSize = containerHeight * 0.8; // 字体高度占框线高度的80%
   // 使用元素的透明度设置
   let opacity = element.opacity !== undefined ? element.opacity : 100;
-  console.log(`getCharacterStyle: element.componentType = ${element.componentType}, element.isFirst = ${element.isFirst}, opacity = ${opacity}`);
-  console.log(`getCharacterStyle: element.color = ${element.color}`);
-  console.log(`getCharacterStyle: hexToRgba = ${hexToRgba(element.color, opacity)}`);
   return {
-    fontFamily: element.font,
+    fontFamily: element.font || 'Arial',
     fontSize: `${fontSize}px`,
     lineHeight: `${containerHeight}px`,
     color: hexToRgba(element.color, opacity),
@@ -1484,6 +1595,13 @@ const selectTraceCharComponent = (elementGroup, event) => {
   selectedElements.value = elementGroup.chars // 选中所有元素
   // 记录历史
   recordHistory()
+  
+  // 记录所有选中元素的起始位置
+  const elementStartPositions = new Map()
+  elementGroup.chars.forEach(char => {
+    elementStartPositions.set(char.id, { x: char.x, y: char.y })
+  })
+  
   // 开始拖拽所有选中元素，使用第一个元素作为currentElement
   dragState.value = {
     isDragging: true,
@@ -1491,7 +1609,8 @@ const selectTraceCharComponent = (elementGroup, event) => {
     startX: event.clientX,
     startY: event.clientY,
     offsetX: 0,
-    offsetY: 0
+    offsetY: 0,
+    elementStartPositions
   }
 }
 
@@ -1501,13 +1620,19 @@ const selectSingleCharComponent = (element, event) => {
   selectedElements.value = [element]
   // 记录历史
   recordHistory()
+  
+  // 记录元素起始位置
+  const elementStartPositions = new Map()
+  elementStartPositions.set(element.id, { x: element.x, y: element.y })
+  
   dragState.value = {
     isDragging: true,
     currentElement: element,
     startX: event.clientX,
     startY: event.clientY,
     offsetX: 0,
-    offsetY: 0
+    offsetY: 0,
+    elementStartPositions
   }
 }
 
@@ -1576,6 +1701,13 @@ const handleMouseDown = (element, event) => {
     // 框选模式下，保持当前选中状态并开始拖拽
     // 记录历史
     recordHistory()
+    
+    // 记录所有选中元素的起始位置
+    const elementStartPositions = new Map()
+    selectedElements.value.forEach(el => {
+      elementStartPositions.set(el.id, { x: el.x, y: el.y })
+    })
+    
     // 开始拖拽所有选中元素
     dragState.value = {
       isDragging: true,
@@ -1583,7 +1715,8 @@ const handleMouseDown = (element, event) => {
       startX: event.clientX,
       startY: event.clientY,
       offsetX: 0,
-      offsetY: 0
+      offsetY: 0,
+      elementStartPositions
     }
   } else if (isTraceChar) {
     // 描红组件：选择整个组件的所有元素并开始拖拽
@@ -1599,16 +1732,258 @@ const handleMouseDown = (element, event) => {
 // 磁吸贴靠阈值
 const SNAP_THRESHOLD = 5
 
-// 最大吸附距离限制
-const MAX_SNAP_DISTANCE = 50
-
 // 磁吸状态
 const snapState = ref({
   isSnapped: false,
-  snapType: '', // 'center', 'left', 'right', 'top', 'bottom'
+  snapType: '',
   snapElementId: null,
-  snapAxis: '' // 'horizontal', 'vertical'
+  snapAxis: ''
 })
+
+// 网格吸附计算函数
+const calculateGridSnapPosition = (elementX, elementY, elementWidth, elementHeight) => {
+  if (!layoutGridConfig.value.snapEnabled) {
+    return { x: elementX, y: elementY, snapped: false }
+  }
+
+  const config = layoutGridConfig.value
+  const { gridSize, offsetX, offsetY, snapThreshold, snapMode, snapToEdge, snapToCenter } = config
+
+  let snapX = elementX
+  let snapY = elementY
+  let snapped = false
+  let minDistance = Infinity
+
+  // 边缘吸附模式
+  if (snapMode === 'edge' || snapToEdge) {
+    // 左边缘吸附到网格线
+    const relativeLeft = elementX - offsetX
+    const nearestGridLeft = Math.round(relativeLeft / gridSize) * gridSize + offsetX
+    const leftDist = Math.abs(elementX - nearestGridLeft)
+    if (leftDist < snapThreshold && leftDist < minDistance) {
+      snapX = nearestGridLeft
+      minDistance = leftDist
+      snapped = true
+    }
+
+    // 右边缘吸附
+    const elementRight = elementX + elementWidth
+    const relativeRight = elementRight - offsetX
+    const nearestGridRight = Math.round(relativeRight / gridSize) * gridSize + offsetX
+    const rightDist = Math.abs(elementRight - nearestGridRight)
+    if (rightDist < snapThreshold && rightDist < minDistance) {
+      snapX = nearestGridRight - elementWidth
+      minDistance = rightDist
+      snapped = true
+    }
+
+    // 上边缘吸附
+    const relativeTop = elementY - offsetY
+    const nearestGridTop = Math.round(relativeTop / gridSize) * gridSize + offsetY
+    const topDist = Math.abs(elementY - nearestGridTop)
+    if (topDist < snapThreshold && topDist < minDistance) {
+      snapY = nearestGridTop
+      minDistance = topDist
+      snapped = true
+    }
+
+    // 下边缘吸附
+    const elementBottom = elementY + elementHeight
+    const relativeBottom = elementBottom - offsetY
+    const nearestGridBottom = Math.round(relativeBottom / gridSize) * gridSize + offsetY
+    const bottomDist = Math.abs(elementBottom - nearestGridBottom)
+    if (bottomDist < snapThreshold && bottomDist < minDistance) {
+      snapY = nearestGridBottom - elementHeight
+      minDistance = bottomDist
+      snapped = true
+    }
+  }
+
+  // 中心吸附模式
+  if (snapMode === 'center' || snapToCenter) {
+    const elementCenterX = elementX + elementWidth / 2
+    const elementCenterY = elementY + elementHeight / 2
+
+    const relativeCenterX = elementCenterX - offsetX
+    const relativeCenterY = elementCenterY - offsetY
+
+    const nearestGridCenterX = Math.round(relativeCenterX / gridSize) * gridSize + offsetX
+    const nearestGridCenterY = Math.round(relativeCenterY / gridSize) * gridSize + offsetY
+
+    const centerDistX = Math.abs(elementCenterX - nearestGridCenterX)
+    const centerDistY = Math.abs(elementCenterY - nearestGridCenterY)
+
+    if (centerDistX < snapThreshold && centerDistX < minDistance) {
+      snapX = nearestGridCenterX - elementWidth / 2
+      minDistance = centerDistX
+      snapped = true
+    }
+
+    if (centerDistY < snapThreshold && centerDistY < minDistance) {
+      snapY = nearestGridCenterY - elementHeight / 2
+      snapped = true
+    }
+  }
+
+  return {
+    x: snapped ? snapX : elementX,
+    y: snapped ? snapY : elementY,
+    snapped
+  }
+}
+
+// 计算辅助参考线
+const calculateGuideLines = (currentElement) => {
+  if (!layoutGridConfig.value.showGuideLines || !dragState.value.isDragging) {
+    guideLinesState.value.visible = false
+    guideLinesState.value.horizontal = []
+    guideLinesState.value.vertical = []
+    guideLinesState.value.distanceLabels = []
+    return
+  }
+
+  const elementWidth = currentElement.size * 2.5
+  const elementHeight = elementWidth
+  
+  // 当前元素的四条边和中心线
+  const currentBounds = {
+    left: currentElement.x,
+    right: currentElement.x + elementWidth,
+    top: currentElement.y,
+    bottom: currentElement.y + elementHeight,
+    centerX: currentElement.x + elementWidth / 2,
+    centerY: currentElement.y + elementHeight / 2
+  }
+
+  const horizontalLines = []
+  const verticalLines = []
+  const distanceLabels = []
+  
+  // 对齐阈值
+  const alignThreshold = 5
+
+  // 遍历所有其他元素
+  characters.value.forEach(group => {
+    group.chars.forEach(char => {
+      // 跳过当前拖拽的元素和选中的元素
+      if (char.id === currentElement.id) return
+      if (selectedElements.value.some(el => el.id === char.id)) return
+
+      const charWidth = char.size * 2.5
+      const charHeight = charWidth
+      
+      const charBounds = {
+        left: char.x,
+        right: char.x + charWidth,
+        top: char.y,
+        bottom: char.y + charHeight,
+        centerX: char.x + charWidth / 2,
+        centerY: char.y + charHeight / 2
+      }
+
+      // 检查水平对齐（y坐标对齐）
+      const yAlignments = [
+        { type: 'top', current: currentBounds.top, target: charBounds.top },
+        { type: 'center', current: currentBounds.centerY, target: charBounds.centerY },
+        { type: 'bottom', current: currentBounds.bottom, target: charBounds.bottom }
+      ]
+
+      yAlignments.forEach(align => {
+        if (Math.abs(align.current - align.target) < alignThreshold) {
+          // 找到水平参考线
+          const lineY = align.target
+          // 计算参考线的x范围（从两个元素中较左的到较右的）
+          const minX = Math.min(currentBounds.left, charBounds.left)
+          const maxX = Math.max(currentBounds.right, charBounds.right)
+          
+          horizontalLines.push({
+            y: lineY,
+            x1: minX,
+            x2: maxX,
+            type: align.type
+          })
+
+          // 计算水平距离
+          let distance = 0
+          let distanceX = 0
+          let distanceY = 0
+          
+          if (currentBounds.right <= charBounds.left) {
+            distance = charBounds.left - currentBounds.right
+            distanceX = currentBounds.right + distance / 2
+            distanceY = lineY
+          } else if (charBounds.right <= currentBounds.left) {
+            distance = currentBounds.left - charBounds.right
+            distanceX = charBounds.right + distance / 2
+            distanceY = lineY
+          }
+
+          if (distance > 0) {
+            distanceLabels.push({
+              x: distanceX,
+              y: distanceY - 10,
+              text: `${Math.round(distance)}px`,
+              type: 'horizontal'
+            })
+          }
+        }
+      })
+
+      // 检查垂直对齐（x坐标对齐）
+      const xAlignments = [
+        { type: 'left', current: currentBounds.left, target: charBounds.left },
+        { type: 'center', current: currentBounds.centerX, target: charBounds.centerX },
+        { type: 'right', current: currentBounds.right, target: charBounds.right }
+      ]
+
+      xAlignments.forEach(align => {
+        if (Math.abs(align.current - align.target) < alignThreshold) {
+          // 找到垂直参考线
+          const lineX = align.target
+          // 计算参考线的y范围
+          const minY = Math.min(currentBounds.top, charBounds.top)
+          const maxY = Math.max(currentBounds.bottom, charBounds.bottom)
+          
+          verticalLines.push({
+            x: lineX,
+            y1: minY,
+            y2: maxY,
+            type: align.type
+          })
+
+          // 计算垂直距离
+          let distance = 0
+          let distanceX = 0
+          let distanceY = 0
+          
+          if (currentBounds.bottom <= charBounds.top) {
+            distance = charBounds.top - currentBounds.bottom
+            distanceX = lineX
+            distanceY = currentBounds.bottom + distance / 2
+          } else if (charBounds.bottom <= currentBounds.top) {
+            distance = currentBounds.top - charBounds.bottom
+            distanceX = lineX
+            distanceY = charBounds.bottom + distance / 2
+          }
+
+          if (distance > 0) {
+            distanceLabels.push({
+              x: distanceX + 5,
+              y: distanceY,
+              text: `${Math.round(distance)}px`,
+              type: 'vertical'
+            })
+          }
+        }
+      })
+    })
+  })
+
+  guideLinesState.value.visible = horizontalLines.length > 0 || verticalLines.length > 0
+  guideLinesState.value.horizontal = horizontalLines
+  guideLinesState.value.vertical = verticalLines
+  guideLinesState.value.distanceLabels = distanceLabels
+}
 
 // 处理鼠标移动
 const handleMouseMove = (event) => {
@@ -1645,172 +2020,58 @@ const handleMouseMove = (event) => {
       selectionBox.value.height = canvasCoords.y - selectionBox.value.startY
     }
   } else if (dragState.value.isDragging && dragState.value.currentElement) {
-    // 计算移动偏移量，考虑画布缩放比例
-    let offsetX = (event.clientX - dragState.value.startX) / canvasScale.value
-    let offsetY = (event.clientY - dragState.value.startY) / canvasScale.value
+    // 计算鼠标相对于起始位置的屏幕像素距离（使用绝对位置计算，避免累积误差）
+    const totalDeltaScreenX = event.clientX - dragState.value.startX
+    const totalDeltaScreenY = event.clientY - dragState.value.startY
     
-    // 重置磁吸状态
-    snapState.value = {
-      isSnapped: false,
-      snapType: '',
-      snapElementId: null,
-      snapAxis: ''
-    }
+    // 将屏幕像素距离转换为画布坐标距离（只考虑缩放，不考虑偏移）
+    const canvasDeltaX = totalDeltaScreenX / canvasScale.value
+    const canvasDeltaY = totalDeltaScreenY / canvasScale.value
     
-    // 存储最近的吸附点信息
-    let closestSnap = {
-      distance: Infinity,
-      offsetX: offsetX,
-      offsetY: offsetY,
-      snapType: '',
-      snapElementId: null,
-      snapAxis: ''
-    }
-    
-    // 遍历所有元素，找到距离最近的吸附点
-    characters.value.forEach(elementGroup => {
-      elementGroup.chars.forEach(char => {
-        // 跳过当前拖拽的元素
-        if (selectedElements.value.some(el => el.id === char.id)) {
-          return
-        }
-        
-        // 计算元素的边界
-        const charWidth = char.size * 2.5
-        const charHeight = char.size * 2.5
-        const charLeft = char.x
-        const charTop = char.y
-        const charRight = charLeft + charWidth
-        const charBottom = charTop + charHeight
-        const charCenterX = charLeft + charWidth / 2
-        const charCenterY = charTop + charHeight / 2
-        
-        // 检查每个选中的元素与当前元素的距离
-        selectedElements.value.forEach(element => {
-          const selectedWidth = element.size * 2.5
-          const selectedHeight = element.size * 2.5
-          const selectedLeft = element.x + offsetX
-          const selectedTop = element.y + offsetY
-          const selectedRight = selectedLeft + selectedWidth
-          const selectedBottom = selectedTop + selectedHeight
-          const selectedCenterX = selectedLeft + selectedWidth / 2
-          const selectedCenterY = selectedTop + selectedHeight / 2
-          
-          // 计算元素间的距离，只处理在最大吸附距离内的元素
-          const distanceX = Math.abs(selectedCenterX - charCenterX)
-          const distanceY = Math.abs(selectedCenterY - charCenterY)
-          const diagonalDistance = Math.sqrt(distanceX * distanceX + distanceY * distanceY)
-          
-          // 跳过超出最大吸附距离的元素
-          if (diagonalDistance > MAX_SNAP_DISTANCE) {
-            return
-          }
-          
-          // 计算水平方向的距离和吸附位置
-          const leftDistance = Math.abs(selectedRight - charLeft)
-          if (leftDistance < SNAP_THRESHOLD && leftDistance < closestSnap.distance) {
-            closestSnap = {
-              distance: leftDistance,
-              offsetX: charLeft - element.x - selectedWidth - 1, // 1像素间距
-              offsetY: offsetY,
-              snapType: 'right',
-              snapElementId: char.id,
-              snapAxis: 'horizontal'
-            }
-          }
-          
-          const rightDistance = Math.abs(selectedLeft - charRight)
-          if (rightDistance < SNAP_THRESHOLD && rightDistance < closestSnap.distance) {
-            closestSnap = {
-              distance: rightDistance,
-              offsetX: charRight - element.x + 1, // 1像素间距
-              offsetY: offsetY,
-              snapType: 'left',
-              snapElementId: char.id,
-              snapAxis: 'horizontal'
-            }
-          }
-          
-          const centerXDistance = Math.abs(selectedCenterX - charCenterX)
-          if (centerXDistance < SNAP_THRESHOLD && centerXDistance < closestSnap.distance) {
-            closestSnap = {
-              distance: centerXDistance,
-              offsetX: charCenterX - element.x - selectedWidth / 2,
-              offsetY: offsetY,
-              snapType: 'center',
-              snapElementId: char.id,
-              snapAxis: 'horizontal'
-            }
-          }
-          
-          // 计算垂直方向的距离和吸附位置
-          const topDistance = Math.abs(selectedBottom - charTop)
-          if (topDistance < SNAP_THRESHOLD && topDistance < closestSnap.distance) {
-            closestSnap = {
-              distance: topDistance,
-              offsetX: offsetX,
-              offsetY: charTop - element.y - selectedHeight - 1, // 1像素间距
-              snapType: 'bottom',
-              snapElementId: char.id,
-              snapAxis: 'vertical'
-            }
-          }
-          
-          const bottomDistance = Math.abs(selectedTop - charBottom)
-          if (bottomDistance < SNAP_THRESHOLD && bottomDistance < closestSnap.distance) {
-            closestSnap = {
-              distance: bottomDistance,
-              offsetX: offsetX,
-              offsetY: charBottom - element.y + 1, // 1像素间距
-              snapType: 'top',
-              snapElementId: char.id,
-              snapAxis: 'vertical'
-            }
-          }
-          
-          const centerYDistance = Math.abs(selectedCenterY - charCenterY)
-          if (centerYDistance < SNAP_THRESHOLD && centerYDistance < closestSnap.distance) {
-            closestSnap = {
-              distance: centerYDistance,
-              offsetX: offsetX,
-              offsetY: charCenterY - element.y - selectedHeight / 2,
-              snapType: 'center',
-              snapElementId: char.id,
-              snapAxis: 'vertical'
-            }
-          }
-        })
-      })
-    })
-    
-    // 如果找到最近的吸附点，使用其偏移量
-    if (closestSnap.distance < SNAP_THRESHOLD) {
-      offsetX = closestSnap.offsetX
-      offsetY = closestSnap.offsetY
-      snapState.value = {
-        isSnapped: true,
-        snapType: closestSnap.snapType,
-        snapElementId: closestSnap.snapElementId,
-        snapAxis: closestSnap.snapAxis
-      }
-    }
-    
-    // 移动所有选中的元素
+    // 直接移动元素，使用绝对位置计算确保元素跟随鼠标
     selectedElements.value.forEach(element => {
+      // 获取元素的起始位置
+      const startPos = dragState.value.elementStartPositions.get(element.id)
+      if (!startPos) return
+      
+      // 计算新的绝对位置 = 起始位置 + 总偏移量
+      let newX = startPos.x + canvasDeltaX
+      let newY = startPos.y + canvasDeltaY
+      
+      // 计算元素尺寸
+      const elementWidth = element.size * 2.5
+      const elementHeight = element.size * 2.5
+      
+      // 应用网格吸附
+      const snapResult = calculateGridSnapPosition(newX, newY, elementWidth, elementHeight)
+      if (snapResult.snapped) {
+        newX = snapResult.x
+        newY = snapResult.y
+      }
+      
       // 查找元素在characters数组中的实际位置
       characters.value.forEach(elementGroup => {
         const charIndex = elementGroup.chars.findIndex(char => char.id === element.id)
         if (charIndex !== -1) {
-          // 直接修改characters数组中的元素
-          elementGroup.chars[charIndex].x += offsetX
-          elementGroup.chars[charIndex].y += offsetY
+          // 直接设置元素的新位置（而非累加）
+          elementGroup.chars[charIndex].x = newX
+          elementGroup.chars[charIndex].y = newY
         }
       })
+      
+      // 更新selectedElement中的值，确保属性面板显示正确
+      if (selectedElement.value && selectedElement.value.id === element.id) {
+        selectedElement.value.x = newX
+        selectedElement.value.y = newY
+      }
     })
     
-    // 更新拖拽状态，考虑画布缩放比例
-    dragState.value.startX = event.clientX
-    dragState.value.startY = event.clientY
+    // 计算并显示辅助参考线
+    if (dragState.value.currentElement) {
+      calculateGuideLines(dragState.value.currentElement)
+    }
+    
+    // 注意：不再更新 startX/startY，保持使用绝对位置计算
   }
 }
 
@@ -1842,6 +2103,11 @@ const handleMouseUp = () => {
       snapType: '',
       snapElementId: null
     }
+    // 清除辅助参考线
+    guideLinesState.value.visible = false
+    guideLinesState.value.horizontal = []
+    guideLinesState.value.vertical = []
+    guideLinesState.value.distanceLabels = []
     // 在框选模式下，保持选中状态以便进行复制粘贴操作
     // 非框选模式下，也保持选中状态以便进行复制粘贴操作
     // 只有在点击空白处时才取消选中
@@ -2993,10 +3259,48 @@ const handleCancel = () => {
 // 生成刻度数组
 const horizontalTicks = generateHorizontalTicks()
 const verticalTicks = generateVerticalTicks()
+
+// 表情选择栏状态
+const emojiPicker = ref({
+  visible: false,
+  x: 0,
+  y: 0,
+  targetChar: null
+})
+
+// 处理双击事件
+const handleDoubleClick = (char, event) => {
+  if (char.componentType === componentTypes.EMOJI_CHAR) {
+    // 显示表情选择栏
+    const rect = event.target.getBoundingClientRect()
+    emojiPicker.value = {
+      visible: true,
+      x: rect.left,
+      y: rect.bottom + 10,
+      targetChar: char
+    }
+  }
+}
+
+// 选择表情
+const selectEmoji = (emoji) => {
+  if (emojiPicker.value.targetChar) {
+    emojiPicker.value.targetChar.text = emoji
+    updateProperty('text', emoji, emojiPicker.value.targetChar)
+    emojiPicker.value.visible = false
+  }
+}
+
+// 关闭表情选择栏
+const closeEmojiPicker = () => {
+  emojiPicker.value.visible = false
+}
+
+
 </script>
 
 <template>
-  <div class="app-container" @mousemove="handleMouseMove" @mouseup="handleMouseUp" @click="closeContextMenu">
+  <div class="app-container" @mousemove="handleMouseMove" @mouseup="handleMouseUp" @click="closeContextMenu; closeEmojiPicker">
     <!-- 顶部工具栏 -->
     <header class="toolbar">
       <h1>亲育书帖</h1>
@@ -3030,10 +3334,10 @@ const verticalTicks = generateVerticalTicks()
                 draggable="true"
                 @dragstart="handleDragStart($event, component.id)"
               >
-                <div class="component-icon">{{ component.icon }}</div>
+                <div v-if="component.id === 'trace-char'" class="component-icon" style="color: #FF0000; opacity: 0.5;">描</div>
+                <div v-else class="component-icon">{{ component.icon }}</div>
                 <div class="component-info">
                   <div class="component-name">{{ component.name }}</div>
-                  <div class="component-description">{{ component.description }}</div>
                 </div>
               </div>
             </div>
@@ -3065,106 +3369,187 @@ const verticalTicks = generateVerticalTicks()
               <div v-show="activeTab === 'properties'">
                 <h3>属性设置</h3>
                 <div v-if="selectedElement" class="property-group">
-                  <div class="property-item">
-                    <label>文本:</label>
-                    <input 
-                      type="text" 
-                      v-model="selectedElement.text"
-                      @input="handleTextInput(selectedElement, $event)"
-                    />
-                  </div>
-                  <div class="property-item batch-input-container">
-                    <label>批量输入:</label>
-                    <div class="batch-input-wrapper">
-                      <textarea 
-                        v-model="batchInputText"
-                        placeholder="输入多个文字，如：你好世界"
-                        class="batch-input-textarea"
-                      ></textarea>
-                      <button @click="handleBatchInput" class="batch-input-button">生成</button>
+                  <!-- emoji组件属性 -->
+                  <div v-if="selectedElement.componentType === componentTypes.EMOJI_CHAR">
+                    <div class="property-item">
+                      <label>表情选择:</label>
+                      <div class="emoji-picker">
+                        <!-- 分类标签 -->
+                        <div class="emoji-categories">
+                          <button 
+                            v-for="(category, index) in emojiCategories" 
+                            :key="index"
+                            class="emoji-category-btn"
+                            :class="{ active: selectedEmojiCategory === index }"
+                            @click="selectedEmojiCategory = index"
+                          >
+                            {{ category.name }}
+                          </button>
+                        </div>
+                        <!-- 表情网格 -->
+                        <div class="emoji-grid">
+                          <span 
+                            v-for="emoji in emojiCategories[selectedEmojiCategory].emojis" 
+                            :key="emoji"
+                            class="emoji-item"
+                            @click="updateProperty('text', emoji)"
+                          >
+                            {{ emoji }}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="property-item">
+                      <label>大小:</label>
+                      <input 
+                        type="number" 
+                        v-model.number="selectedElement.size"
+                        @input="updateProperty('size', selectedElement.size)"
+                        min="20"
+                        max="200"
+                      />
+                    </div>
+                    <div class="property-item">
+                      <label>透明度 (%):</label>
+                      <input 
+                        type="number" 
+                        v-model.number="selectedElement.opacity"
+                        @input="updateProperty('opacity', parseInt($event.target.value))"
+                        min="0"
+                        max="100"
+                      />
+                    </div>
+                    <div class="property-item">
+                      <label>位置 X:</label>
+                      <input 
+                        type="number" 
+                        v-model.number="selectedElement.x"
+                        @input="updateProperty('x', selectedElement.x)"
+                        step="0.001"
+                      />
+                    </div>
+                    <div class="property-item">
+                      <label>位置 Y:</label>
+                      <input 
+                        type="number" 
+                        v-model.number="selectedElement.y"
+                        @input="updateProperty('y', selectedElement.y)"
+                        step="0.001"
+                      />
+                    </div>
+                    <div class="property-item">
+                      <label>辅助格线:</label>
+                      <select 
+                        v-model="selectedElement.gridType"
+                        @change="updateProperty('gridType', selectedElement.gridType)"
+                      >
+                        <option v-for="type in gridTypes" :key="type" :value="type">{{ type }}</option>
+                      </select>
                     </div>
                   </div>
-                  <div class="property-item">
-                    <label>字体:</label>
-                    <select 
-                      v-model="selectedElement.font"
-                      @change="updateProperty('font', selectedElement.font)"
-                    >
-                      <option v-for="font in fontOptions" :key="font" :value="font">{{ font }}</option>
-                    </select>
-                  </div>
-                  <div class="property-item">
-                    <label>大小:</label>
-                    <input 
-                      type="number" 
-                      v-model.number="selectedElement.size"
-                      @input="updateProperty('size', selectedElement.size)"
-                      min="8"
-                      max="120"
-                    />
-                  </div>
-                  <div class="property-item">
-                    <label>颜色:</label>
-                    <input 
-                      type="color" 
-                      :value="selectedElement.componentType === componentTypes.TRACE_CHAR ? '#FF0000' : selectedElement.color"
-                      @input="updateProperty('color', $event.target.value)"
-                    />
-                  </div>
-                  <div class="property-item">
-                    <label>透明度 (%):</label>
-                    <input 
-                      type="number" 
-                      :value="selectedElement.componentType === componentTypes.TRACE_CHAR ? (selectedElement.traceOpacity || 70) : selectedElement.opacity"
-                      @input="updateProperty('opacity', parseInt($event.target.value))"
-                      min="0"
-                      max="100"
-                    />
-                  </div>
-                  <div class="property-item">
-                    <label>位置 X:</label>
-                    <input 
-                      type="number" 
-                      v-model.number="selectedElement.x"
-                      @input="updateProperty('x', selectedElement.x)"
-                      step="0.001"
-                    />
-                  </div>
-                  <div class="property-item">
-                    <label>位置 Y:</label>
-                    <input 
-                      type="number" 
-                      v-model.number="selectedElement.y"
-                      @input="updateProperty('y', selectedElement.y)"
-                      step="0.001"
-                    />
-                  </div>
-                  <div class="property-item">
-                    <label>辅助格线:</label>
-                    <select 
-                      v-model="selectedElement.gridType"
-                      @change="updateProperty('gridType', selectedElement.gridType)"
-                    >
-                      <option v-for="type in gridTypes" :key="type" :value="type">{{ type }}</option>
-                    </select>
-                  </div>
+                  
+                  <!-- 其他组件属性 -->
+                  <div v-else>
+                    <div class="property-item">
+                      <label>文本:</label>
+                      <input 
+                        type="text" 
+                        v-model="selectedElement.text"
+                        @input="handleTextInput(selectedElement, $event)"
+                      />
+                    </div>
+                    <div class="property-item batch-input-container">
+                      <label>批量输入:</label>
+                      <div class="batch-input-wrapper">
+                        <textarea 
+                          v-model="batchInputText"
+                          placeholder="输入多个文字，如：你好世界"
+                          class="batch-input-textarea"
+                        ></textarea>
+                        <button @click="handleBatchInput" class="batch-input-button">生成</button>
+                      </div>
+                    </div>
+                    <div class="property-item">
+                      <label>字体:</label>
+                      <select 
+                        v-model="selectedElement.font"
+                        @change="updateProperty('font', selectedElement.font)"
+                      >
+                        <option v-for="font in fontOptions" :key="font" :value="font">{{ font }}</option>
+                      </select>
+                    </div>
+                    <div class="property-item">
+                      <label>大小:</label>
+                      <input 
+                        type="number" 
+                        v-model.number="selectedElement.size"
+                        @input="updateProperty('size', selectedElement.size)"
+                        min="8"
+                        max="120"
+                      />
+                    </div>
+                    <div class="property-item">
+                      <label>颜色:</label>
+                      <input 
+                        type="color" 
+                        :value="selectedElement.componentType === componentTypes.TRACE_CHAR ? '#FF0000' : selectedElement.color"
+                        @input="updateProperty('color', $event.target.value)"
+                      />
+                    </div>
+                    <div class="property-item">
+                      <label>透明度 (%):</label>
+                      <input 
+                        type="number" 
+                        :value="selectedElement.componentType === componentTypes.TRACE_CHAR ? (selectedElement.traceOpacity || 70) : selectedElement.opacity"
+                        @input="updateProperty('opacity', parseInt($event.target.value))"
+                        min="0"
+                        max="100"
+                      />
+                    </div>
+                    <div class="property-item">
+                      <label>位置 X:</label>
+                      <input 
+                        type="number" 
+                        v-model.number="selectedElement.x"
+                        @input="updateProperty('x', selectedElement.x)"
+                        step="0.001"
+                      />
+                    </div>
+                    <div class="property-item">
+                      <label>位置 Y:</label>
+                      <input 
+                        type="number" 
+                        v-model.number="selectedElement.y"
+                        @input="updateProperty('y', selectedElement.y)"
+                        step="0.001"
+                      />
+                    </div>
+                    <div class="property-item">
+                      <label>辅助格线:</label>
+                      <select 
+                        v-model="selectedElement.gridType"
+                        @change="updateProperty('gridType', selectedElement.gridType)"
+                      >
+                        <option v-for="type in gridTypes" :key="type" :value="type">{{ type }}</option>
+                      </select>
+                    </div>
 
-                  <div class="property-item">
-                    <label>显示拼音格:</label>
-                    <input 
-                      type="checkbox" 
-                      v-model="selectedElement.showPinyinGrid"
-                      @change="updateProperty('showPinyinGrid', selectedElement.showPinyinGrid)"
-                    />
-                  </div>
-                  <div class="property-item">
-                    <label>自动填充拼音:</label>
-                    <input 
-                      type="checkbox" 
-                      v-model="selectedElement.autoFillPinyin"
-                      @change="updateProperty('autoFillPinyin', selectedElement.autoFillPinyin); if (selectedElement.autoFillPinyin) { selectedElement.showPinyinGrid = true; updateProperty('showPinyinGrid', true); fillPinyin(selectedElement); }"
-                    />
-                  </div>
+                    <div class="property-item">
+                      <label>显示拼音格:</label>
+                      <input 
+                        type="checkbox" 
+                        v-model="selectedElement.showPinyinGrid"
+                        @change="updateProperty('showPinyinGrid', selectedElement.showPinyinGrid)"
+                      />
+                    </div>
+                    <div class="property-item">
+                      <label>自动填充拼音:</label>
+                      <input 
+                        type="checkbox" 
+                        v-model="selectedElement.autoFillPinyin"
+                        @change="updateProperty('autoFillPinyin', selectedElement.autoFillPinyin); if (selectedElement.autoFillPinyin) { selectedElement.showPinyinGrid = true; updateProperty('showPinyinGrid', true); fillPinyin(selectedElement); }"
+                      />
+                    </div>
                   <!-- 描红组件特有属性 -->
                   <div v-if="selectedElement.componentType === componentTypes.TRACE_CHAR" class="property-item">
                     <label>描红数量:</label>
@@ -3201,6 +3586,7 @@ const verticalTicks = generateVerticalTicks()
                       :value="selectedElement.componentType"
                       readonly
                     />
+                  </div>
                   </div>
                 </div>
                 <div v-else class="no-selection">
@@ -3245,6 +3631,160 @@ const verticalTicks = generateVerticalTicks()
                       <button @click="zoomCanvas(-0.1)">缩小</button>
                       <button @click="canvasScale = 0.3">重置</button>
                     </div>
+                  </div>
+                </div>
+                
+                <!-- 页面网格设置 -->
+                <h3 style="margin-top: 20px;">📐 页面网格</h3>
+                <div class="property-group">
+                  <!-- 启用网格 -->
+                  <div class="property-item">
+                    <label>显示网格:</label>
+                    <input 
+                      type="checkbox" 
+                      v-model="layoutGridConfig.enabled"
+                    />
+                  </div>
+                  
+                  <!-- 启用吸附 -->
+                  <div class="property-item">
+                    <label>启用吸附:</label>
+                    <input 
+                      type="checkbox" 
+                      v-model="layoutGridConfig.snapEnabled"
+                    />
+                  </div>
+                  
+                  <!-- 网格类型 -->
+                  <div class="property-item">
+                    <label>网格类型:</label>
+                    <select v-model="layoutGridConfig.type">
+                      <option value="line">线格网格</option>
+                      <option value="dot">点阵网格</option>
+                      <option value="horizontal">横线网格</option>
+                      <option value="vertical">竖线网格</option>
+                    </select>
+                  </div>
+                  
+                  <!-- 网格间距 -->
+                  <div class="property-item">
+                    <label>网格间距:</label>
+                    <input 
+                      type="number" 
+                      v-model.number="layoutGridConfig.gridSize"
+                      min="5"
+                      max="200"
+                      step="5"
+                    />
+                    <span>px</span>
+                  </div>
+                  
+                  <!-- 水平偏移 -->
+                  <div class="property-item">
+                    <label>水平偏移:</label>
+                    <input 
+                      type="number" 
+                      v-model.number="layoutGridConfig.offsetX"
+                      min="0"
+                      max="500"
+                      step="5"
+                    />
+                    <span>px</span>
+                  </div>
+                  
+                  <!-- 垂直偏移 -->
+                  <div class="property-item">
+                    <label>垂直偏移:</label>
+                    <input 
+                      type="number" 
+                      v-model.number="layoutGridConfig.offsetY"
+                      min="0"
+                      max="500"
+                      step="5"
+                    />
+                    <span>px</span>
+                  </div>
+                  
+                  <!-- 吸附模式 -->
+                  <div class="property-item">
+                    <label>吸附模式:</label>
+                    <select v-model="layoutGridConfig.snapMode">
+                      <option value="edge">边缘吸附</option>
+                      <option value="center">中心吸附</option>
+                    </select>
+                  </div>
+                  
+                  <!-- 吸附阈值 -->
+                  <div class="property-item">
+                    <label>吸附范围:</label>
+                    <input 
+                      type="number" 
+                      v-model.number="layoutGridConfig.snapThreshold"
+                      min="1"
+                      max="50"
+                      step="1"
+                    />
+                    <span>px</span>
+                  </div>
+                  
+                  <!-- 网格颜色 -->
+                  <div class="property-item">
+                    <label>网格颜色:</label>
+                    <input 
+                      type="color" 
+                      v-model="layoutGridConfig.gridColor"
+                    />
+                  </div>
+                  
+                  <!-- 线粗细 -->
+                  <div class="property-item">
+                    <label>线粗细:</label>
+                    <input 
+                      type="number" 
+                      v-model.number="layoutGridConfig.gridLineWidth"
+                      min="0.5"
+                      max="5"
+                      step="0.5"
+                    />
+                    <span>px</span>
+                  </div>
+                  
+                  <!-- 辅助参考线设置 -->
+                  <div class="property-item" style="margin-top: 15px; border-top: 1px solid #eee; padding-top: 15px;">
+                    <label style="font-weight: bold;">辅助参考线:</label>
+                  </div>
+                  
+                  <!-- 显示参考线 -->
+                  <div class="property-item">
+                    <label>显示参考线:</label>
+                    <input 
+                      type="checkbox" 
+                      v-model="layoutGridConfig.showGuideLines"
+                    />
+                  </div>
+                  
+                  <!-- 显示距离标注 -->
+                  <div class="property-item">
+                    <label>显示距离标注:</label>
+                    <input 
+                      type="checkbox" 
+                      v-model="layoutGridConfig.showDistanceLabel"
+                    />
+                  </div>
+                  
+                  <!-- 参考线颜色 -->
+                  <div class="property-item">
+                    <label>参考线颜色:</label>
+                    <input 
+                      type="color" 
+                      v-model="layoutGridConfig.guideLineColor"
+                    />
+                  </div>
+                  
+                  <!-- 恢复默认 -->
+                  <div class="property-item">
+                    <label></label>
+                    <button @click="resetLayoutGridConfig" style="padding: 5px 15px; background: #f0f0f0; border: 1px solid #ddd; border-radius: 4px; cursor: pointer;">恢复默认</button>
                   </div>
                 </div>
               </div>
@@ -3331,6 +3871,92 @@ const verticalTicks = generateVerticalTicks()
               <!-- 画布 -->
               <div class="canvas-area" :style="canvasStyle">
                 
+                <!-- 页面布局网格 -->
+                <svg 
+                  v-if="layoutGridConfig.enabled" 
+                  class="layout-grid"
+                  :width="canvasSize.width"
+                  :height="canvasSize.height"
+                  :style="{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    pointerEvents: 'none',
+                    zIndex: 1
+                  }"
+                >
+                  <!-- 线格网格 -->
+                  <template v-if="layoutGridConfig.type === 'line'">
+                    <!-- 垂直线 -->
+                    <line
+                      v-for="x in Math.ceil((canvasSize.width - layoutGridConfig.offsetX) / layoutGridConfig.gridSize)"
+                      :key="`v-${x}`"
+                      :x1="layoutGridConfig.offsetX + (x - 1) * layoutGridConfig.gridSize"
+                      :y1="0"
+                      :x2="layoutGridConfig.offsetX + (x - 1) * layoutGridConfig.gridSize"
+                      :y2="canvasSize.height"
+                      :stroke="layoutGridConfig.gridColor"
+                      :stroke-width="layoutGridConfig.gridLineWidth"
+                    />
+                    <!-- 水平线 -->
+                    <line
+                      v-for="y in Math.ceil((canvasSize.height - layoutGridConfig.offsetY) / layoutGridConfig.gridSize)"
+                      :key="`h-${y}`"
+                      :x1="0"
+                      :y1="layoutGridConfig.offsetY + (y - 1) * layoutGridConfig.gridSize"
+                      :x2="canvasSize.width"
+                      :y2="layoutGridConfig.offsetY + (y - 1) * layoutGridConfig.gridSize"
+                      :stroke="layoutGridConfig.gridColor"
+                      :stroke-width="layoutGridConfig.gridLineWidth"
+                    />
+                  </template>
+                  
+                  <!-- 点阵网格 -->
+                  <template v-if="layoutGridConfig.type === 'dot'">
+                    <template
+                      v-for="x in Math.ceil((canvasSize.width - layoutGridConfig.offsetX) / layoutGridConfig.gridSize)"
+                      :key="`dot-row-${x}`"
+                    >
+                      <circle
+                        v-for="y in Math.ceil((canvasSize.height - layoutGridConfig.offsetY) / layoutGridConfig.gridSize)"
+                        :key="`dot-${x}-${y}`"
+                        :cx="layoutGridConfig.offsetX + (x - 1) * layoutGridConfig.gridSize"
+                        :cy="layoutGridConfig.offsetY + (y - 1) * layoutGridConfig.gridSize"
+                        r="1.5"
+                        :fill="layoutGridConfig.gridColor"
+                      />
+                    </template>
+                  </template>
+                  
+                  <!-- 横线网格 -->
+                  <template v-if="layoutGridConfig.type === 'horizontal'">
+                    <line
+                      v-for="y in Math.ceil((canvasSize.height - layoutGridConfig.offsetY) / layoutGridConfig.gridSize)"
+                      :key="`h-${y}`"
+                      :x1="0"
+                      :y1="layoutGridConfig.offsetY + (y - 1) * layoutGridConfig.gridSize"
+                      :x2="canvasSize.width"
+                      :y2="layoutGridConfig.offsetY + (y - 1) * layoutGridConfig.gridSize"
+                      :stroke="layoutGridConfig.gridColor"
+                      :stroke-width="layoutGridConfig.gridLineWidth"
+                    />
+                  </template>
+                  
+                  <!-- 竖线网格 -->
+                  <template v-if="layoutGridConfig.type === 'vertical'">
+                    <line
+                      v-for="x in Math.ceil((canvasSize.width - layoutGridConfig.offsetX) / layoutGridConfig.gridSize)"
+                      :key="`v-${x}`"
+                      :x1="layoutGridConfig.offsetX + (x - 1) * layoutGridConfig.gridSize"
+                      :y1="0"
+                      :x2="layoutGridConfig.offsetX + (x - 1) * layoutGridConfig.gridSize"
+                      :y2="canvasSize.height"
+                      :stroke="layoutGridConfig.gridColor"
+                      :stroke-width="layoutGridConfig.gridLineWidth"
+                    />
+                  </template>
+                </svg>
+                
                 <!-- 磁吸贴靠指示线 -->
                 <div 
                   v-if="snapState.isSnapped && dragState.isDragging && dragState.currentElement" 
@@ -3363,16 +3989,85 @@ const verticalTicks = generateVerticalTicks()
                   ></div>
                 </div>
                 
+                <!-- 辅助参考线（元素对齐） -->
+                <svg
+                  v-if="guideLinesState.visible && layoutGridConfig.showGuideLines"
+                  class="guide-lines"
+                  :width="canvasSize.width"
+                  :height="canvasSize.height"
+                  :style="{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    pointerEvents: 'none',
+                    zIndex: 100
+                  }"
+                >
+                  <!-- 水平参考线 -->
+                  <line
+                    v-for="(line, index) in guideLinesState.horizontal"
+                    :key="`h-guide-${index}`"
+                    :x1="line.x1"
+                    :y1="line.y"
+                    :x2="line.x2"
+                    :y2="line.y"
+                    :stroke="layoutGridConfig.guideLineColor"
+                    stroke-width="1"
+                    stroke-dasharray="4,4"
+                  />
+                  
+                  <!-- 垂直参考线 -->
+                  <line
+                    v-for="(line, index) in guideLinesState.vertical"
+                    :key="`v-guide-${index}`"
+                    :x1="line.x"
+                    :y1="line.y1"
+                    :x2="line.x"
+                    :y2="line.y2"
+                    :stroke="layoutGridConfig.guideLineColor"
+                    stroke-width="1"
+                    stroke-dasharray="4,4"
+                  />
+                  
+                  <!-- 距离标注 -->
+                  <g
+                    v-for="(label, index) in guideLinesState.distanceLabels"
+                    :key="`label-${index}`"
+                    v-if="layoutGridConfig.showDistanceLabel"
+                  >
+                    <rect
+                      :x="label.x - 10"
+                      :y="label.y - 24"
+                      width="70"
+                      height="32"
+                      rx="4"
+                      fill="rgba(24, 144, 255, 0.9)"
+                    />
+                    <text
+                      :x="label.x + 25"
+                      :y="label.y + 2"
+                      text-anchor="middle"
+                      fill="white"
+                      font-size="28"
+                      font-weight="bold"
+                      font-family="Arial, sans-serif"
+                    >{{ label.text }}</text>
+                  </g>
+                </svg>
+                
                 <!-- 文字元素 -->
                 <template v-for="elementGroup in characters" :key="elementGroup.id">
                   <div
-                    v-for="char in elementGroup.chars"
-                    :key="char.id"
-                    class="character-container"
-                    :style="getContainerStyle(char)"
-                    @click="handleClick(char, $event)"
-                    @mousedown="handleMouseDown(char, $event)"
-                  >
+                      v-for="char in elementGroup.chars"
+                      :key="char.id"
+                      class="character-container"
+                      :class="{ 'selected': selectedElement && selectedElement.id === char.id }"
+                      :style="getContainerStyle(char)"
+                      @click="handleClick(char, $event)"
+                      @mousedown="handleMouseDown(char, $event)"
+                      @dblclick="handleDoubleClick(char, $event)"
+                    >
+
                     <div class="character-content-wrapper">
                       <!-- 拼音格和笔顺栏容器 -->
                       <div v-if="char.componentType === componentTypes.TRACE_CHAR && char.isFirst" class="trace-header-container" :style="{ width: char.totalWidth + 'px', height: (char.size * 2.5 * 0.4) + 'px', top: '-' + (char.size * 2.5 * 0.4 + 5) + 'px' }">
@@ -3889,6 +4584,34 @@ const verticalTicks = generateVerticalTicks()
         </div>
       </div>
     </div>
+
+    <!-- 表情选择栏 -->
+    <div v-if="emojiPicker.visible" class="emoji-picker-overlay" @click="closeEmojiPicker">
+      <div class="emoji-picker-popup" :style="{ left: emojiPicker.x + 'px', top: emojiPicker.y + 'px' }" @click.stop>
+        <h4>选择表情</h4>
+        <div class="emoji-grid-popup">
+          <span 
+            v-for="emoji in emojiCategories[selectedEmojiCategory].emojis" 
+            :key="emoji"
+            class="emoji-item-popup"
+            @click="selectEmoji(emoji)"
+          >
+            {{ emoji }}
+          </span>
+        </div>
+        <div class="emoji-categories-popup">
+          <button 
+            v-for="(category, index) in emojiCategories" 
+            :key="index"
+            class="emoji-category-btn-popup"
+            :class="{ active: selectedEmojiCategory === index }"
+            @click="selectedEmojiCategory = index"
+          >
+            {{ category.name }}
+          </button>
+        </div>
+      </div>
+    </div>
     
     <!-- 发布模板弹窗 -->
     <div v-if="publishDialog.visible" class="pdf-export-dialog-overlay" @click="closePublishDialog">
@@ -4385,6 +5108,67 @@ body {
   color: #4CAF50;
 }
 
+/* emoji选择器样式 */
+.emoji-picker {
+  margin-top: 8px;
+}
+
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  padding: 10px;
+  background-color: #f9f9f9;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.emoji-item {
+  font-size: 24px;
+  text-align: center;
+  cursor: pointer;
+  padding: 8px;
+  border-radius: 4px;
+  transition: all 0.2s ease;
+}
+
+.emoji-item:hover {
+  background-color: #e8f5e8;
+  transform: scale(1.1);
+}
+
+/* emoji分类标签样式 */
+.emoji-categories {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.emoji-category-btn {
+  padding: 6px 12px;
+  border: 1px solid #ddd;
+  border-radius: 16px;
+  background-color: white;
+  color: #333;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.emoji-category-btn:hover {
+  background-color: #f0f9f0;
+  border-color: #4CAF50;
+}
+
+.emoji-category-btn.active {
+  background-color: #4CAF50;
+  color: white;
+  border-color: #4CAF50;
+}
+
 /* 资料站模板列表 */
 .resource-station-templates {
   background-color: #fff;
@@ -4858,6 +5642,13 @@ body {
   line-height: 1.2;
 }
 
+/* 元件列表网格布局 */
+.component-list {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
 /* Tab容器样式 */
 .tab-container {
   display: flex;
@@ -4895,22 +5686,26 @@ body {
 }
 
 .component-list {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   gap: 10px;
   margin-top: 15px;
 }
 
 .component-item {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  padding: 8px;
+  padding: 10px 8px 8px;
   border: 1px solid #e0e0e0;
   border-radius: 6px;
   cursor: pointer;
   transition: all 0.3s ease;
   background-color: #f9f9f9;
-  height: 60px;
+  height: 90px;
+  text-align: center;
+  justify-content: flex-start;
+  position: relative;
 }
 
 .component-item:hover {
@@ -4921,15 +5716,20 @@ body {
 }
 
 .component-icon {
-  font-size: 18px;
-  margin-right: 10px;
-  width: 32px;
-  height: 32px;
+  font-size: 26px;
+  margin-bottom: 2px;
+  width: 50px;
+  height: 50px;
+  aspect-ratio: 1 / 1;
   display: flex;
   align-items: center;
   justify-content: center;
   border: 1px solid #006400;
   position: relative;
+  background-color: white;
+  border-radius: 4px;
+  flex-shrink: 0;
+  z-index: 1;
 }
 
 .component-icon::before,
@@ -4937,6 +5737,7 @@ body {
   content: '';
   position: absolute;
   background-color: #006400;
+  z-index: -1;
 }
 
 .component-icon::before {
@@ -4955,13 +5756,21 @@ body {
 
 .component-info {
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  width: 100%;
 }
 
 .component-name {
-  font-weight: 600;
-  font-size: 14px;
-  margin-bottom: 4px;
+  font-weight: 700;
+  font-size: 12px;
   color: #333;
+  text-align: center;
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .component-description {
@@ -5286,6 +6095,88 @@ body {
     transform: translateY(0);
   }
 }
+
+/* 表情选择栏样式 */
+.emoji-picker-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 9999;
+}
+
+.emoji-picker-popup {
+  position: absolute;
+  background-color: white;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  padding: 15px;
+  z-index: 10000;
+  min-width: 300px;
+}
+
+.emoji-picker-popup h4 {
+  margin-top: 0;
+  margin-bottom: 10px;
+  font-size: 14px;
+  color: #333;
+}
+
+.emoji-grid-popup {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.emoji-item-popup {
+  font-size: 20px;
+  text-align: center;
+  cursor: pointer;
+  padding: 8px;
+  border-radius: 4px;
+  transition: all 0.2s ease;
+}
+
+.emoji-item-popup:hover {
+  background-color: #f0f9f0;
+  transform: scale(1.1);
+}
+
+.emoji-categories-popup {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.emoji-category-btn-popup {
+  padding: 6px 12px;
+  border: 1px solid #ddd;
+  border-radius: 16px;
+  background-color: white;
+  color: #333;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.emoji-category-btn-popup:hover {
+  background-color: #f0f9f0;
+  border-color: #4CAF50;
+}
+
+.emoji-category-btn-popup.active {
+  background-color: #4CAF50;
+  color: white;
+  border-color: #4CAF50;
+}
+
+
 
 /* 辅助格线样式 */
 .character-container {
