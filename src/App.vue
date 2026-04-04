@@ -2,7 +2,6 @@
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import pinyin from 'pinyin'
 import HanziWriter from 'hanzi-writer'
-import html2pdf from 'html2pdf.js'
 import jsPDF from 'jspdf'
 import html2canvas from 'html2canvas'
 
@@ -164,6 +163,24 @@ const contextMenu = ref({
   visible: false,
   x: 0,
   y: 0
+})
+
+// 批量修改状态
+const batchEditState = ref({
+  // 批量修改前的元素状态（用于撤销）
+  preEditState: [],
+  // 批量修改的属性值
+  properties: {
+    font: null,
+    size: null,
+    color: null,
+    opacity: null,
+    autoFillPinyin: null,
+    showPinyinGrid: null,
+    gridType: null
+  },
+  // 选中元素是否都是描红组件
+  allTraceChars: false
 })
 
 // 当前选中的tab
@@ -535,6 +552,259 @@ const canvasToScreen = (canvasX, canvasY) => {
   return { x: relativeX + rect.left, y: relativeY + rect.top }
 }
 
+// 节流函数
+const throttle = (func, limit) => {
+  let inThrottle
+  return function() {
+    const args = arguments
+    const context = this
+    if (!inThrottle) {
+      func.apply(context, args)
+      inThrottle = true
+      setTimeout(() => inThrottle = false, limit)
+    }
+  }
+}
+
+// 批量属性检测函数（带性能优化）
+const detectBatchProperties = throttle(() => {
+  if (selectedElements.value.length === 0) {
+    batchEditState.value.allTraceChars = false
+    batchEditState.value.properties = {
+      font: null,
+      size: null,
+      color: null,
+      opacity: null,
+      autoFillPinyin: null,
+      showPinyinGrid: null,
+      gridType: null,
+      showStrokeOrder: null,
+      traceCount: null,
+      gridCount: null
+    }
+    return
+  }
+  
+  // 检查是否所有选中元素都属于描红组件
+  // 注意：描红组件的第一个字符是 TRACE_CHAR，后续字符是 SINGLE_CHAR
+  const allTraceChars = selectedElements.value.every(el => {
+    const elementGroup = characters.value.find(group =>
+      group.chars.some(char => char.id === el.id)
+    )
+    return elementGroup && elementGroup.chars.some(char => char.componentType === componentTypes.TRACE_CHAR)
+  })
+  batchEditState.value.allTraceChars = allTraceChars
+  
+  // 检测各属性的一致性
+  const properties = {
+    font: detectCommonProperty('font'),
+    size: detectCommonProperty('size'),
+    color: detectCommonProperty('color'),
+    opacity: detectCommonProperty('opacity'),
+    autoFillPinyin: detectCommonProperty('autoFillPinyin'),
+    showPinyinGrid: detectCommonProperty('showPinyinGrid'),
+    gridType: detectCommonProperty('gridType'),
+    showStrokeOrder: allTraceChars ? detectCommonProperty('showStrokeOrder') : null,
+    traceCount: allTraceChars ? detectCommonProperty('traceCount') : null,
+    gridCount: allTraceChars ? detectCommonProperty('gridCount') : null
+  }
+  
+  batchEditState.value.properties = properties
+}, 100) // 100ms 节流
+
+// 检测属性是否一致
+const detectCommonProperty = (property) => {
+  if (selectedElements.value.length === 0) return null
+  
+  // 用于跟踪已经处理过的描红组件，避免重复处理
+  const processedTraceCharGroups = new Set()
+  
+  const values = selectedElements.value.map(el => {
+    // 找到该元素所在的元素组
+    const elementGroup = characters.value.find(group =>
+      group.chars.some(char => char.id === el.id)
+    )
+    
+    // 检查该元素是否属于描红组件
+    const isTraceCharGroup = elementGroup && elementGroup.chars.some(char => char.componentType === componentTypes.TRACE_CHAR)
+    
+    // 对于描红组件的特殊处理
+    if (isTraceCharGroup && elementGroup) {
+      const groupId = elementGroup.id
+      
+      // 对于只在第一个字符上设置的属性，只处理一次
+      const firstCharOnlyProperties = ['autoFillPinyin', 'showPinyinGrid', 'showStrokeOrder', 'traceCount', 'gridCount']
+      if (firstCharOnlyProperties.includes(property)) {
+        // 如果已经处理过这个组件，跳过
+        if (processedTraceCharGroups.has(groupId)) {
+          return null // 返回 null 表示跳过这个值
+        }
+        processedTraceCharGroups.add(groupId)
+        // 返回第一个字符的属性值
+        const firstChar = elementGroup.chars[0]
+        return firstChar?.[property]
+      }
+      
+      // 对于颜色属性，需要特殊处理
+      // 因为描红组件的第一个字符是示例字（黑色），后续字符才是描红字
+      if (property === 'color') {
+        if (elementGroup.chars.length > 1) {
+          // 返回第二个字符的颜色（第一个描红字的颜色）
+          return elementGroup.chars[1]?.color || el.color
+        }
+      }
+      
+      // 对于透明度属性，需要特殊处理
+      // 因为描红组件的第一个字符是示例字（100%透明度），后续字符才是描红字
+      // 透明度存储在 traceOpacity 中
+      if (property === 'opacity') {
+        const firstChar = elementGroup.chars[0]
+        // 返回 traceOpacity（描红字的透明度设置）
+        return firstChar?.traceOpacity || firstChar?.opacity || 70
+      }
+    }
+    
+    return el[property]
+  }).filter(value => value !== null) // 过滤掉跳过的值
+  
+  const uniqueValues = [...new Set(values)]
+  
+  return uniqueValues.length === 1 ? uniqueValues[0] : null
+}
+
+// 批量更新属性函数（带性能优化）
+const updateBatchProperty = throttle((property, value) => {
+  if (selectedElements.value.length === 0) return
+  
+  // 记录修改前的状态（用于撤销）
+  saveBatchEditState()
+  
+  // 保存当前的选中状态
+  const currentSelectedElement = selectedElement.value
+  const currentSelectedElements = [...selectedElements.value]
+  
+  // 跟踪已经处理过的描红组件，避免重复更新
+  const processedTraceCharGroups = new Set()
+  
+  // 批量更新属性
+  // 批量修改元素属性
+  selectedElements.value.forEach(element => {
+    // 检查属性是否适用于该元素
+    if (isPropertyApplicable(element, property)) {
+      // 找到包含该元素的元素组
+      const elementGroup = characters.value.find(group => 
+        group.chars.some(char => char.id === element.id)
+      )
+      
+      if (!elementGroup) return
+      
+      // 检查该元素是否属于描红组件
+      const isTraceCharGroup = elementGroup.chars.some(char => char.componentType === componentTypes.TRACE_CHAR)
+      
+      // 对于描红组件，使用特殊的更新函数
+      if (isTraceCharGroup) {
+        // 使用元素组的ID来避免重复处理同一个描红组件
+        const groupId = elementGroup.id
+        if (!processedTraceCharGroups.has(groupId)) {
+          processedTraceCharGroups.add(groupId)
+          updateTraceCharProperty(elementGroup, property, value)
+        }
+      } else {
+        // 对于单字组件，找到元素组并更新
+        const charIndex = elementGroup.chars.findIndex(char => char.id === element.id)
+        if (charIndex !== -1) {
+          updateSingleCharProperty(elementGroup, charIndex, property, value)
+        }
+      }
+    }
+  })
+  
+  // 强制触发渲染
+  characters.value = [...characters.value]
+  
+  // 恢复之前的选中状态
+  selectedElement.value = currentSelectedElement
+  selectedElements.value = currentSelectedElements
+  
+  // 更新批量修改状态
+  batchEditState.value.properties[property] = value
+  
+  // 记录历史
+  recordHistory()
+}, 50) // 50ms 节流，约20fps
+
+// 检查属性是否适用于元素
+const isPropertyApplicable = (element, property) => {
+  // 所有元素都适用的属性
+  if (['font', 'size', 'color', 'opacity', 'autoFillPinyin', 'showPinyinGrid', 'gridType'].includes(property)) {
+    return true
+  }
+  
+  // 描红组件特殊属性
+  if ((property === 'showStrokeOrder' || property === 'traceCount' || property === 'gridCount') && element.componentType === componentTypes.TRACE_CHAR) {
+    return true
+  }
+  
+  return false
+}
+
+// 保存批量修改前的状态
+const saveBatchEditState = () => {
+  batchEditState.value.preEditState = selectedElements.value.map(element => {
+    return {
+      id: element.id,
+      font: element.font,
+      size: element.size,
+      color: element.color,
+      opacity: element.opacity,
+      showStrokeOrder: element.showStrokeOrder,
+      autoFillPinyin: element.autoFillPinyin,
+      showPinyinGrid: element.showPinyinGrid,
+      gridType: element.gridType,
+      traceCount: element.traceCount,
+      gridCount: element.gridCount
+    }
+  })
+}
+
+// 增加数值
+const incrementValue = (property) => {
+  if (!batchEditState.value.properties[property]) return
+  
+  let currentValue = batchEditState.value.properties[property]
+  let newValue = currentValue
+  
+  switch (property) {
+    case 'size':
+      newValue = Math.min(currentValue + 5, 200)
+      break
+    case 'opacity':
+      newValue = Math.min(currentValue + 5, 100)
+      break
+  }
+  
+  updateBatchProperty(property, newValue)
+}
+
+// 减少数值
+const decrementValue = (property) => {
+  if (!batchEditState.value.properties[property]) return
+  
+  let currentValue = batchEditState.value.properties[property]
+  let newValue = currentValue
+  
+  switch (property) {
+    case 'size':
+      newValue = Math.max(currentValue - 5, 20)
+      break
+    case 'opacity':
+      newValue = Math.max(currentValue - 5, 0)
+      break
+  }
+  
+  updateBatchProperty(property, newValue)
+}
+
 // 记录操作历史
 const recordHistory = () => {
   // 保存当前状态的深拷贝
@@ -563,6 +833,9 @@ const updateTraceCharProperty = (elementGroup, property, value) => {
   
   switch (property) {
     case 'traceCount':
+      // 更新traceCount属性
+      firstChar.traceCount = value
+      
       // 计算新的总宽度
       const charWidth = firstChar.size * 2.5
       const totalWidth = charWidth * (1 + (firstChar.gridCount || 6))
@@ -629,11 +902,22 @@ const updateTraceCharProperty = (elementGroup, property, value) => {
         }
       }
       
+      // 处理显示拼音格
+      if (property === 'showPinyinGrid') {
+        // 如果启用拼音格且自动填充拼音已启用，填充拼音
+        if (value && firstChar.autoFillPinyin) {
+          fillPinyin(firstChar)
+        }
+      }
+      
       // 确保其他文字元素的showPinyinGrid属性为false
       for (let i = 1; i < elementGroup.chars.length; i++) {
         elementGroup.chars[i].showPinyinGrid = false
         elementGroup.chars[i].pinyin = ''
       }
+      
+      // 强制触发响应式更新
+      elementGroup.chars = [...elementGroup.chars]
       break
       
     case 'gridType':
@@ -734,8 +1018,8 @@ const updateTraceCharProperty = (elementGroup, property, value) => {
       break
       
     case 'color':
-      // 示例字始终保持黑色，描红字始终保持红色
-      // 这里我们不更新firstChar的color属性，因为它应该始终是黑色
+      // 示例字始终保持黑色，描红字使用用户设置的颜色
+      firstChar.color = value
       
       // 确保第一个字符始终是黑色
       firstChar.color = '#000000'
@@ -747,10 +1031,13 @@ const updateTraceCharProperty = (elementGroup, property, value) => {
           // 示例字始终保持黑色
           char.color = '#000000'
         } else {
-          // 描红文字保持红色
-          char.color = i - 1 < firstChar.traceCount ? '#FF0000' : 'transparent'
+          // 描红文字使用用户设置的颜色
+          char.color = i - 1 < firstChar.traceCount ? value : 'transparent'
         }
       }
+      
+      // 重新初始化笔画顺序
+      initStrokeOrder(firstChar)
       break
       
     case 'opacity':
@@ -777,6 +1064,16 @@ const updateTraceCharProperty = (elementGroup, property, value) => {
       initStrokeOrder(firstChar)
       break
       
+    case 'showStrokeOrder':
+      // 更新显示笔画顺序属性
+      firstChar.showStrokeOrder = value
+      
+      // 如果启用笔画顺序，初始化笔画顺序
+      if (value) {
+        initStrokeOrder(firstChar)
+      }
+      break
+      
     default:
       // 其他属性直接更新到第一个字符
       firstChar[property] = value
@@ -785,12 +1082,36 @@ const updateTraceCharProperty = (elementGroup, property, value) => {
 
 // 更新单字组件的属性
 const updateSingleCharProperty = (elementGroup, charIndex, property, value) => {
+  // 检查该元素组是否属于描红组件
+  const isTraceCharGroup = elementGroup.chars.some(char => char.componentType === componentTypes.TRACE_CHAR)
+  
+  // 对于描红组件的后续字符，某些属性只在第一个字符上设置
+  if (isTraceCharGroup) {
+    const firstCharOnlyProperties = ['autoFillPinyin', 'showPinyinGrid', 'showStrokeOrder']
+    if (firstCharOnlyProperties.includes(property) && charIndex > 0) {
+      // 描红组件的后续字符不处理这些属性
+      return
+    }
+  }
+  
   // 单字组件直接更新属性
   elementGroup.chars[charIndex][property] = value
   
-  // 当取消选择自动填充拼音时，清空pinyin属性
-  if (property === 'autoFillPinyin' && !value) {
-    elementGroup.chars[charIndex].pinyin = ''
+  // 处理自动填充拼音
+  if (property === 'autoFillPinyin') {
+    if (value) {
+      fillPinyin(elementGroup.chars[charIndex])
+    } else {
+      elementGroup.chars[charIndex].pinyin = ''
+    }
+  }
+  
+  // 对于颜色属性，确保所有字符都使用相同的颜色（类似描红组件的描红字颜色处理）
+  if (property === 'color') {
+    // 更新该元素组中所有字符的颜色
+    elementGroup.chars.forEach(char => {
+      char.color = value
+    })
   }
 }
 
@@ -810,7 +1131,8 @@ const updateProperty = (property, value) => {
       // 存储描红字的透明度设置
       selectedElement.value.traceOpacity = value
     } else if (property === 'color' && selectedElement.value.componentType === componentTypes.TRACE_CHAR) {
-      // 对于描红组件的颜色属性，我们不更新selectedElement的color，因为描红字始终是红色
+      // 对于描红组件的颜色属性，我们更新selectedElement的color，但示例字始终是黑色
+      selectedElement.value[property] = value
     } else {
       // 直接更新selectedElement中的值，确保输入框显示正确
       selectedElement.value[property] = value
@@ -1564,6 +1886,8 @@ const handleClick = (element, event) => {
     if (elementGroup) {
       selectedElement.value = elementGroup.chars[0] // 选中第一个元素作为代表
       selectedElements.value = elementGroup.chars // 选中所有元素
+      // 检测批量属性
+      detectBatchProperties()
     }
   } else if (selectMode.value && (event.ctrlKey || event.metaKey)) {
     // 框选模式下，按住Ctrl键点击已选中的元素，取消选中
@@ -1582,10 +1906,14 @@ const handleClick = (element, event) => {
       selectedElements.value.push(element)
       selectedElement.value = element
     }
+    // 检测批量属性
+    detectBatchProperties()
   } else {
     // 正常模式下，只选择当前元素
     selectedElement.value = element
     selectedElements.value = [element]
+    // 检测批量属性
+    detectBatchProperties()
   }
 }
 
@@ -1687,6 +2015,17 @@ const selectSingleCharGroupInBox = (elementGroup, boxLeft, boxRight, boxTop, box
   })
 }
 
+// 磁吸贴靠阈值
+const SNAP_THRESHOLD = 5
+
+// 磁吸状态
+const snapState = ref({
+  isSnapped: false,
+  snapType: '',
+  snapElementId: null,
+  snapAxis: ''
+})
+
 // 处理鼠标按下
 const handleMouseDown = (element, event) => {
   event.stopPropagation()
@@ -1729,16 +2068,7 @@ const handleMouseDown = (element, event) => {
   }
 }
 
-// 磁吸贴靠阈值
-const SNAP_THRESHOLD = 5
 
-// 磁吸状态
-const snapState = ref({
-  isSnapped: false,
-  snapType: '',
-  snapElementId: null,
-  snapAxis: ''
-})
 
 // 网格吸附计算函数
 const calculateGridSnapPosition = (elementX, elementY, elementWidth, elementHeight) => {
@@ -2085,7 +2415,7 @@ const toggleSelectMode = () => {
   }
 }
 
-// 处理鼠标释放（最终精准版）
+// 处理鼠标释放
 const handleMouseUp = () => {
   // 处理画布拖拽结束
   if (canvasDragState.value.isDragging) {
@@ -2097,38 +2427,23 @@ const handleMouseUp = () => {
     // 只有在拖拽结束时才处理
     dragState.value.isDragging = false
     dragState.value.currentElement = null
-    // 重置磁吸状态
-    snapState.value = {
-      isSnapped: false,
-      snapType: '',
-      snapElementId: null
-    }
     // 清除辅助参考线
     guideLinesState.value.visible = false
     guideLinesState.value.horizontal = []
     guideLinesState.value.vertical = []
     guideLinesState.value.distanceLabels = []
-    // 在框选模式下，保持选中状态以便进行复制粘贴操作
-    // 非框选模式下，也保持选中状态以便进行复制粘贴操作
-    // 只有在点击空白处时才取消选中
-    // if (!selectMode.value) {
-    //   // 非框选模式下，恢复未选中状态
-    //   selectedElement.value = null
-    //   selectedElements.value = []
-    // }
   } 
-  // ==================== 框选判断（100%精准） ====================
   else if (selectMode.value && selectionBox.value.isActive) {
     const { startX, startY, width, height } = selectionBox.value
     selectedElements.value = []
 
-    // ✅ 全部使用 画布真实坐标 计算边界
+    // 全部使用 画布真实坐标 计算边界
     const left = Math.min(startX, startX + width)
     const right = Math.max(startX, startX + width)
     const top = Math.min(startY, startY + height)
     const bottom = Math.max(startY, startY + height)
 
-    // 判断元素（完全不用再转坐标！）
+    // 判断元素
     characters.value.forEach(elementGroup => {
       elementGroup.chars.forEach(char => {
         const w = char.size * 2.5
@@ -2136,15 +2451,15 @@ const handleMouseUp = () => {
 
         const cLeft = char.x
         const cTop = char.y
-        const cRight = cLeft +  w
-        const cBottom = cTop +  h
+        const cRight = cLeft + w
+        const cBottom = cTop + h
 
-        // ✅ 碰撞判断（完美精准）
+        // 碰撞判断
         if (
           cLeft < right && 
           cRight > left && 
           cTop < bottom && 
-          cBottom >  top
+          cBottom > top
         ) {
           selectedElements.value.push(char)
         }
@@ -2154,6 +2469,9 @@ const handleMouseUp = () => {
     if (selectedElements.value.length > 0) {
       selectedElement.value = selectedElements.value[0]
     }
+
+    // 检测批量属性
+    detectBatchProperties()
 
     selectionBox.value.isActive = false
   }
@@ -2389,6 +2707,8 @@ const handleTextInput = (element, event) => {
     }
   }
 }
+
+
 
 // 生成水平标尺刻度
 const generateHorizontalTicks = () => {
@@ -3367,8 +3687,152 @@ const closeEmojiPicker = () => {
             <div class="tab-content">
               <!-- 属性配置Tab -->
               <div v-show="activeTab === 'properties'">
-                <h3>属性设置</h3>
-                <div v-if="selectedElement" class="property-group">
+                <!-- 批量修改面板 - 仅在框选模式下显示 -->
+                <div v-if="selectMode && selectedElements.length > 1" class="property-group batch-edit-panel">
+                  <h3>📋 批量修改</h3>
+                  <div class="batch-edit-info">
+                    <div class="batch-edit-count">已选中 {{ selectedElements.length }} 个元素</div>
+                    <div v-if="!batchEditState.allTraceChars" class="batch-edit-note">
+                      提示：不同类型组件的属性可能会有差异
+                    </div>
+                  </div>
+                  
+                  <!-- 字体 -->
+                  <div class="property-item">
+                    <label>字体:</label>
+                    <select 
+                      :disabled="!batchEditState.properties.font"
+                      @change="updateBatchProperty('font', $event.target.value)"
+                    >
+                      <option v-for="font in fontOptions" :key="font" :value="font" :selected="batchEditState.properties.font === font">
+                        {{ font }}
+                      </option>
+                    </select>
+                    <span v-if="!batchEditState.properties.font" class="property-note">多种字体</span>
+                  </div>
+                  
+                  <!-- 字号 -->
+                  <div class="property-item">
+                    <label>字号:</label>
+                    <input 
+                      type="number" 
+                      :value="batchEditState.properties.size || ''"
+                      :disabled="!batchEditState.properties.size"
+                      @input="updateBatchProperty('size', parseInt($event.target.value))"
+                      min="20"
+                      max="200"
+                    />
+                    <span v-if="!batchEditState.properties.size" class="property-note">多种字号</span>
+                  </div>
+                  
+                  <!-- 描红字颜色 -->
+                  <div class="property-item">
+                    <label>描红字颜色:</label>
+                    <input 
+                      type="color" 
+                      :value="batchEditState.properties.color || '#FF0000'"
+                      :disabled="!batchEditState.properties.color"
+                      @input="updateBatchProperty('color', $event.target.value)"
+                    />
+                    <span v-if="!batchEditState.properties.color" class="property-note">多种颜色</span>
+                  </div>
+                  
+                  <!-- 透明度 -->
+                  <div class="property-item">
+                    <label>透明度 (%):</label>
+                    <input 
+                      type="number" 
+                      :value="batchEditState.properties.opacity || ''"
+                      :disabled="!batchEditState.properties.opacity"
+                      @input="updateBatchProperty('opacity', parseInt($event.target.value))"
+                      min="0"
+                      max="100"
+                    />
+                    <span v-if="!batchEditState.properties.opacity" class="property-note">多种透明度</span>
+                  </div>
+                  
+                  <!-- 自动填充拼音 -->
+                  <div class="property-item">
+                    <label>自动填充拼音:</label>
+                    <input 
+                      type="checkbox" 
+                      :checked="batchEditState.properties.autoFillPinyin === true"
+                      :disabled="batchEditState.properties.autoFillPinyin === null"
+                      @change="updateBatchProperty('autoFillPinyin', $event.target.checked)"
+                    />
+                    <span v-if="batchEditState.properties.autoFillPinyin === null" class="property-note">多种设置</span>
+                  </div>
+                  
+                  <!-- 显示拼音格 -->
+                  <div class="property-item">
+                    <label>显示拼音格:</label>
+                    <input 
+                      type="checkbox" 
+                      :checked="batchEditState.properties.showPinyinGrid === true"
+                      :disabled="batchEditState.properties.showPinyinGrid === null"
+                      @change="updateBatchProperty('showPinyinGrid', $event.target.checked)"
+                    />
+                    <span v-if="batchEditState.properties.showPinyinGrid === null" class="property-note">多种设置</span>
+                  </div>
+                  
+                  <!-- 辅助格线类型 -->
+                  <div class="property-item">
+                    <label>辅助格线:</label>
+                    <select 
+                      :disabled="!batchEditState.properties.gridType"
+                      @change="updateBatchProperty('gridType', $event.target.value)"
+                    >
+                      <option v-for="type in gridTypes" :key="type" :value="type" :selected="batchEditState.properties.gridType === type">
+                        {{ type }}
+                      </option>
+                    </select>
+                    <span v-if="!batchEditState.properties.gridType" class="property-note">多种类型</span>
+                  </div>
+                  
+                  <!-- 描红组件特殊属性 -->
+                  <div v-if="batchEditState.allTraceChars" class="property-item">
+                    <label>显示笔画顺序:</label>
+                    <input 
+                      type="checkbox" 
+                      :checked="batchEditState.properties.showStrokeOrder === true"
+                      :disabled="batchEditState.properties.showStrokeOrder === null"
+                      @change="updateBatchProperty('showStrokeOrder', $event.target.checked)"
+                    />
+                    <span v-if="batchEditState.properties.showStrokeOrder === null" class="property-note">多种设置</span>
+                  </div>
+                  
+                  <!-- 描红数量 -->
+                  <div v-if="batchEditState.allTraceChars" class="property-item">
+                    <label>描红数量:</label>
+                    <input 
+                      type="number" 
+                      :value="batchEditState.properties.traceCount || ''"
+                      :disabled="!batchEditState.properties.traceCount"
+                      @input="updateBatchProperty('traceCount', parseInt($event.target.value) || 0)"
+                      min="1"
+                      max="10"
+                    />
+                    <span v-if="!batchEditState.properties.traceCount" class="property-note">多种设置</span>
+                  </div>
+                  
+                  <!-- 框格数量 -->
+                  <div v-if="batchEditState.allTraceChars" class="property-item">
+                    <label>框格数量:</label>
+                    <input 
+                      type="number" 
+                      :value="batchEditState.properties.gridCount || ''"
+                      :disabled="!batchEditState.properties.gridCount"
+                      @input="updateBatchProperty('gridCount', parseInt($event.target.value) || 0)"
+                      min="1"
+                      max="10"
+                    />
+                    <span v-if="!batchEditState.properties.gridCount" class="property-note">多种设置</span>
+                  </div>
+                </div>
+                
+                <!-- 单个元素属性设置 - 在非框选模式或选中单个元素时显示 -->
+                <h3 v-if="!selectMode || selectedElements.length <= 1">属性设置</h3>
+                <div v-if="selectedElement && (!selectMode || selectedElements.length <= 1)" class="property-group">
                   <!-- emoji组件属性 -->
                   <div v-if="selectedElement.componentType === componentTypes.EMOJI_CHAR">
                     <div class="property-item">
@@ -3489,7 +3953,7 @@ const closeEmojiPicker = () => {
                       />
                     </div>
                     <div class="property-item">
-                      <label>颜色:</label>
+                      <label>描红字颜色:</label>
                       <input 
                         type="color" 
                         :value="selectedElement.componentType === componentTypes.TRACE_CHAR ? '#FF0000' : selectedElement.color"
@@ -4069,18 +4533,23 @@ const closeEmojiPicker = () => {
                     >
 
                     <div class="character-content-wrapper">
-                      <!-- 拼音格和笔顺栏容器 -->
-                      <div v-if="char.componentType === componentTypes.TRACE_CHAR && char.isFirst" class="trace-header-container" :style="{ width: char.totalWidth + 'px', height: (char.size * 2.5 * 0.4) + 'px', top: '-' + (char.size * 2.5 * 0.4 + 5) + 'px' }">
+                      <!-- 拼音格和笔顺栏容器（描红组件） -->
+                      <div v-if="char.componentType === componentTypes.TRACE_CHAR && char.isFirst && (char.showPinyinGrid || char.showStrokeOrder || (char.autoFillPinyin && char.pinyin))" class="trace-header-container" :style="{ width: char.totalWidth + 'px', height: (char.size * 2.5 * 0.4) + 'px', top: '-' + (char.size * 2.5 * 0.4 + 5) + 'px' }">
                         <!-- 拼音格 -->
-                        <div class="pinyin-grid-container" :style="{ width: (char.size * 2.5) + 'px', boxSizing: 'border-box' }">
+                        <div v-if="char.showPinyinGrid" class="pinyin-grid-container" :style="{ width: (char.size * 2.5) + 'px', boxSizing: 'border-box' }">
                           <div class="pinyin-grid">
                             <div class="pinyin-text" :style="{ fontSize: (char.size * 2.5 * 0.4 * 0.6) + 'px' }">{{ char.pinyin }}</div>
                             <div class="pinyin-line"></div>
                             <div class="pinyin-line"></div>
                           </div>
                         </div>
-                        <!-- 笔顺栏 -->
-                        <div v-if="char.showStrokeOrder" class="stroke-order-container" :style="{ width: (char.totalWidth - char.size * 2.5 - 5) + 'px', marginLeft: '5px' }">
+                        <!-- 独立拼音显示（描红组件，无拼音格时） -->
+                        <div v-else-if="char.autoFillPinyin && char.pinyin" class="pinyin-text-container" :style="{ width: (char.size * 2.5) + 'px', position: 'absolute', left: '0', height: (char.size * 2.5 * 0.4) + 'px', zIndex: '2', pointerEvents: 'none' }">
+                          <div class="pinyin-text" :style="{ fontSize: (char.size * 2.5 * 0.4 * 0.6) + 'px' }">{{ char.pinyin }}</div>
+                        </div>
+                        <!-- 笔顺栏 - 固定在描红字（第二个文字）左侧位置 -->
+                        <div v-if="char.showStrokeOrder" class="stroke-order-container" :style="{ position: 'absolute', left: (char.size * 2.5 + 5) + 'px', width: (char.totalWidth - char.size * 2.5 - 5) + 'px' }">
+                          <div class="stroke-order-label">笔顺:</div>
                           <div :id="'stroke-' + char.id" class="stroke-order"></div>
                         </div>
                       </div>
@@ -4696,6 +5165,171 @@ body {
 </style>
 
 <style scoped>
+/* 批量修改面板 */
+.batch-edit-panel {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  border-radius: 8px;
+  padding: 20px;
+  margin-bottom: 20px;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+}
+
+.batch-edit-info {
+  margin-bottom: 15px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.batch-edit-count {
+  font-size: 14px;
+  font-weight: bold;
+  margin-bottom: 5px;
+}
+
+.batch-edit-note {
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.batch-edit-panel .property-item {
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+
+.batch-edit-panel .property-item label {
+  width: 100px;
+  font-size: 14px;
+  color: white;
+}
+
+.batch-edit-panel .property-item input,
+.batch-edit-panel .property-item select {
+  flex: 0 0 auto !important;
+  width: 120px !important;
+  min-width: 120px !important;
+  max-width: 120px !important;
+  height: 32px !important;
+  padding: 0 8px !important;
+  border: 1px solid rgba(255, 255, 255, 0.3) !important;
+  border-radius: 4px !important;
+  background: rgba(255, 255, 255, 0.1) !important;
+  color: white !important;
+  font-size: 14px !important;
+  box-sizing: border-box !important;
+  line-height: 32px !important;
+}
+
+/* 优化数值输入框的调节按钮可见性 */
+.batch-edit-panel .property-item input[type="number"] {
+  text-align: center;
+  flex: 0 0 auto !important;
+  width: 120px !important;
+  min-width: 120px !important;
+  max-width: 120px !important;
+  height: 32px !important;
+  padding: 0 20px 0 8px !important;
+  border: 1px solid rgba(255, 255, 255, 0.3) !important;
+  border-radius: 4px !important;
+  background: rgba(255, 255, 255, 0.1) !important;
+  color: white !important;
+  font-size: 14px !important;
+  box-sizing: border-box !important;
+  position: relative !important;
+  line-height: 32px !important;
+}
+
+/* 强制显示Chrome的调节按钮并设置为白色 */
+.batch-edit-panel .property-item input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: inner-spin-button !important;
+  opacity: 1 !important;
+  width: 18px !important;
+  height: 100% !important;
+  background: transparent !important;
+  border: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  filter: invert(1) brightness(2) !important;
+  position: absolute !important;
+  right: 0 !important;
+  top: 0 !important;
+}
+
+/* 隐藏 outer-spin-button，因为 inner-spin-button 已经包含上下箭头 */
+.batch-edit-panel .property-item input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none !important;
+  display: none !important;
+}
+
+/* 悬停效果 */
+.batch-edit-panel .property-item input[type="number"]::-webkit-inner-spin-button:hover {
+  filter: invert(1) brightness(2.5) !important;
+}
+
+.batch-edit-panel .property-item select option {
+  background: #764ba2;
+  color: white;
+  padding: 4px 8px;
+}
+
+.batch-edit-panel .property-item select option:hover {
+  background: #667eea;
+  color: white;
+}
+
+.batch-edit-panel .property-item input[type="color"] {
+  width: 50px;
+  height: 30px;
+  padding: 2px;
+  border: none;
+  cursor: pointer;
+}
+
+.batch-edit-panel .property-item input:disabled,
+.batch-edit-panel .property-item select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 优化批量修改属性面板中勾选框的样式 */
+.batch-edit-panel .property-item input[type="checkbox"] {
+  width: 18px !important;
+  height: 18px !important;
+  min-width: 18px !important;
+  max-width: 18px !important;
+  margin: 0 8px 0 0 !important;
+  cursor: pointer;
+  accent-color: #667eea;
+}
+
+.batch-edit-panel .property-item input[type="checkbox"]:hover {
+  opacity: 0.8;
+}
+
+.batch-edit-panel .property-item input[type="checkbox"]:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.batch-edit-panel .property-note {
+  margin-left: 8px;
+  font-size: 11px;
+  opacity: 0.8;
+  font-style: italic;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.batch-edit-panel h3 {
+  margin-top: 0;
+  margin-bottom: 15px;
+  font-size: 18px;
+  font-weight: bold;
+}
+
 .app-container {
   position: fixed;
   top: 0;
@@ -6369,8 +7003,22 @@ body {
   padding: 0 2px;
 }
 
+.stroke-order-label {
+  font-size: 45px;
+  font-family: Arial, sans-serif;
+  color: white;
+  background-color: #006400;
+  border-radius: 4px;
+  padding: 8px 8px;
+  margin-right: 5px;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  line-height: 1;
+}
+
 .pinyin-text {
-  position: absolute;
   font-size: 14px;
   font-family: Arial, sans-serif;
   text-align: center;
@@ -6378,6 +7026,11 @@ body {
   color: rgba(255, 0, 0, 0.8);
   line-height: 1;
   padding: 0 5px;
+}
+
+/* 拼音格内的拼音文本 */
+.pinyin-grid .pinyin-text {
+  position: absolute;
 }
 
 .pinyin-line {
@@ -6410,14 +7063,13 @@ body {
 /* 无拼音格时的拼音文本容器 */
 .pinyin-text-container {
   position: absolute;
-  top: -35px;
   left: 0;
   width: 100%;
-  height: 28px;
-  z-index: 2;
-  pointer-events: none;
+  height: 100%;
   display: flex;
   align-items: center;
+  z-index: 2;
+  pointer-events: none;
   justify-content: center;
 }
 

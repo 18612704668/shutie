@@ -10,11 +10,9 @@
   },
   "dependencies": {
     "hanzi-writer": "^3.7.3",
-    "html2pdf.js": "^0.14.0",
     "jspdf": "^4.2.1",
     "pinyin": "^4.0.0",
-    "vue": "^3.5.30",
-    "vue-draggable-next": "^2.3.0"
+    "vue": "^3.5.30"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^6.0.5",
