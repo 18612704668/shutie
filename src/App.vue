@@ -76,19 +76,19 @@ const componentLibrary = ref([
 
 // 字帖元素数据
 const characters = ref([
-  { id: '1', chars: [{ id: '11', text: '亲', font: '楷体', size: 70, color: '#FF0000', opacity: 50, x: 100, y: 100, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
-  { id: '2', chars: [{ id: '21', text: '育', font: '楷体', size: 70, color: '#FF0000', opacity: 50, x: 285, y: 100, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
-  { id: '3', chars: [{ id: '31', text: '书', font: '楷体', size: 70, color: '#FF0000', opacity: 50, x: 470, y: 100, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
-  { id: '4', chars: [{ id: '41', text: '帖', font: '楷体', size: 70, color: '#FF0000', opacity: 50, x: 655, y: 100, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
-  { id: '5', chars: [{ id: '51', text: '，', font: '楷体', size: 70, color: '#FF0000', opacity: 50, x: 840, y: 100, gridType: '无', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
-  { id: '6', chars: [{ id: '61', text: '助', font: '楷体', size: 70, color: '#FF0000', opacity: 50, x: 950, y: 100, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
-  { id: '7', chars: [{ id: '71', text: '力', font: '楷体', size: 70, color: '#FF0000', opacity: 50, x: 1135, y: 100, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
-  { id: '8', chars: [{ id: '81', text: '快', font: '楷体', size: 70, color: '#FF0000', opacity: 50, x: 1320, y: 100, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
-  { id: '9', chars: [{ id: '91', text: '乐', font: '楷体', size: 70, color: '#FF0000', opacity: 50, x: 1505, y: 100, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
-  { id: '10', chars: [{ id: '101', text: '家', font: '楷体', size: 70, color: '#FF0000', opacity: 50, x: 100, y: 300, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
-  { id: '11', chars: [{ id: '111', text: '庭', font: '楷体', size: 70, color: '#FF0000', opacity: 50, x: 285, y: 300, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
-  { id: '12', chars: [{ id: '121', text: '教', font: '楷体', size: 70, color: '#FF0000', opacity: 50, x: 470, y: 300, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
-  { id: '13', chars: [{ id: '131', text: '育', font: '楷体', size: 70, color: '#FF0000', opacity: 50, x: 655, y: 300, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] }
+  { id: '1', chars: [{ id: '11', text: '亲', font: '楷体', size: 60, color: '#FF0000', opacity: 50, x: 100, y: 100, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
+  { id: '2', chars: [{ id: '21', text: '育', font: '楷体', size: 60, color: '#FF0000', opacity: 50, x: 200, y: 100, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
+  { id: '3', chars: [{ id: '31', text: '书', font: '楷体', size: 60, color: '#FF0000', opacity: 50, x: 300, y: 100, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
+  { id: '4', chars: [{ id: '41', text: '帖', font: '楷体', size: 60, color: '#FF0000', opacity: 50, x: 400, y: 100, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
+  { id: '5', chars: [{ id: '51', text: '，', font: '楷体', size: 60, color: '#FF0000', opacity: 50, x: 480, y: 100, gridType: '无', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
+  { id: '6', chars: [{ id: '61', text: '助', font: '楷体', size: 60, color: '#FF0000', opacity: 50, x: 530, y: 100, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
+  { id: '7', chars: [{ id: '71', text: '力', font: '楷体', size: 60, color: '#FF0000', opacity: 50, x: 630, y: 100, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
+  { id: '8', chars: [{ id: '81', text: '快', font: '楷体', size: 60, color: '#FF0000', opacity: 50, x: 730, y: 100, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
+  { id: '9', chars: [{ id: '91', text: '乐', font: '楷体', size: 60, color: '#FF0000', opacity: 50, x: 830, y: 100, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
+  { id: '10', chars: [{ id: '101', text: '家', font: '楷体', size: 60, color: '#FF0000', opacity: 50, x: 100, y: 220, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
+  { id: '11', chars: [{ id: '111', text: '庭', font: '楷体', size: 60, color: '#FF0000', opacity: 50, x: 200, y: 220, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
+  { id: '12', chars: [{ id: '121', text: '教', font: '楷体', size: 60, color: '#FF0000', opacity: 50, x: 300, y: 220, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] },
+  { id: '13', chars: [{ id: '131', text: '育', font: '楷体', size: 60, color: '#FF0000', opacity: 50, x: 400, y: 220, gridType: '田字格', showPinyinGrid: false, autoFillPinyin: false, componentType: componentTypes.SINGLE_CHAR }] }
 ])
 
 // 选中的元素
@@ -322,8 +322,111 @@ const canvasSize = ref({
 // 画布方向
 const canvasOrientation = ref('portrait') // portrait 或 landscape
 
+// 当前页码
+const currentPage = ref(1)
+
+// 页脚文本栏设置
+const footerLeftText = ref('亲育书帖助力快乐家庭教育')
+const footerRightText = ref('北京盈祥盛财科技有限公司')
+
+// Logo栏设置
+const logoSettings = ref({
+  text: '幼升小资料站',
+  fontSize: 60
+})
+
+// 页边距设置（单位：mm）
+const pageMargins = ref({
+  // 竖版
+  portrait: {
+    top: 14.0625, // 再减少25%
+    bottom: 14.0625, // 再减少25%
+    left: 20,
+    right: 20
+  },
+  // 横版
+  landscape: {
+    top: 11.25, // 再减少25%
+    bottom: 11.25, // 再减少25%
+    left: 25,
+    right: 25
+  }
+})
+
+// 页眉页脚设置（单位：mm）
+const headerFooterSettings = ref({
+  // 竖版
+  portrait: {
+    header: {
+      height: 15,
+      margin: 5 // 页眉距内容区
+    },
+    footer: {
+      height: 15,
+      margin: 5 // 页脚距内容区
+    }
+  },
+  // 横版
+  landscape: {
+    header: {
+      height: 12,
+      margin: 4 // 页眉距内容区
+    },
+    footer: {
+      height: 12,
+      margin: 4 // 页脚距内容区
+    }
+  }
+})
+
+// 内容区大小（单位：mm）
+const contentAreaSize = ref({
+  portrait: {
+    width: 170,
+    height: 247
+  },
+  landscape: {
+    width: 247,
+    height: 170
+  }
+})
+
+// 像素转换因子（1mm = 12像素）
+const MM_TO_PIXEL = 12
+
+// 计算实际内容区的像素位置和大小
+const contentArea = computed(() => {
+  const orientation = canvasOrientation.value
+  const margins = pageMargins.value[orientation]
+  const headerFooter = headerFooterSettings.value[orientation]
+  
+  // 计算像素值
+  const topMargin = margins.top * MM_TO_PIXEL
+  const bottomMargin = margins.bottom * MM_TO_PIXEL
+  const leftMargin = margins.left * MM_TO_PIXEL
+  const rightMargin = margins.right * MM_TO_PIXEL
+  
+  const headerHeight = headerFooter.header.height * MM_TO_PIXEL
+  const headerMargin = headerFooter.header.margin * MM_TO_PIXEL
+  const footerHeight = headerFooter.footer.height * MM_TO_PIXEL
+  const footerMargin = headerFooter.footer.margin * MM_TO_PIXEL
+  
+  // 计算内容区位置和大小
+  const contentTop = topMargin + headerHeight + headerMargin
+  const contentLeft = leftMargin
+  const contentWidth = canvasSize.value.width - leftMargin - rightMargin
+  const contentHeight = canvasSize.value.height - topMargin - bottomMargin - headerHeight - headerMargin - footerHeight - footerMargin
+  
+  return {
+    top: contentTop,
+    left: contentLeft,
+    width: contentWidth,
+    height: contentHeight
+  }
+})
+
 // 当前选中的画布尺寸索引
-const selectedCanvasSizeIndex = ref(2) // 默认选中A4
+const selectedCanvasSizeIndex = ref(0) // 默认选中A4
 
 // 画布缩放比例
 const canvasScale = ref(0.35) // 默认缩放比例
@@ -342,7 +445,7 @@ const canvasDragState = ref({
 
 // 页面布局网格配置
 const layoutGridConfig = ref({
-  enabled: false,
+  enabled: true,
   snapEnabled: false,
   type: 'line',
   gridSize: 20,
@@ -356,7 +459,9 @@ const layoutGridConfig = ref({
   gridLineWidth: 1,
   showGuideLines: true,
   guideLineColor: '#1890ff',
-  showDistanceLabel: true
+  showDistanceLabel: true,
+  showVerticalCenterLine: true,
+  showHorizontalCenterLine: true
 })
 
 // 辅助参考线状态
@@ -388,13 +493,200 @@ const canvasStyle = computed(() => {
   }
 })
 
+// 页眉样式
+const headerStyle = computed(() => {
+  const orientation = canvasOrientation.value
+  const margins = pageMargins.value[orientation]
+  const headerFooter = headerFooterSettings.value[orientation]
+  
+  const top = margins.top * MM_TO_PIXEL
+  const left = margins.left * MM_TO_PIXEL
+  const width = canvasSize.value.width - margins.left * MM_TO_PIXEL - margins.right * MM_TO_PIXEL
+  const height = headerFooter.header.height * MM_TO_PIXEL
+  
+  return {
+    position: 'absolute',
+    top: `${top}px`,
+    left: `${left}px`,
+    width: `${width}px`,
+    height: `${height}px`,
+    borderBottom: '1px solid green',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontSize: '12pt',
+    fontFamily: 'Arial, sans-serif',
+    userSelect: 'none'
+  }
+})
+
+// Logo栏样式
+const logoStyle = computed(() => {
+  const orientation = canvasOrientation.value
+  const margins = pageMargins.value[orientation]
+  const headerFooter = headerFooterSettings.value[orientation]
+  
+  const top = margins.top * MM_TO_PIXEL
+  const left = margins.left * MM_TO_PIXEL
+  const height = headerFooter.header.height * MM_TO_PIXEL
+  
+  return {
+    position: 'absolute',
+    top: `${top}px`,
+    left: `${left}px`,
+    height: `${height}px`,
+    display: 'flex',
+    alignItems: 'center',
+    paddingLeft: '10px',
+    fontSize: `${logoSettings.value.fontSize}px`,
+    fontFamily: 'Arial, sans-serif',
+    color: '#006400', // 与辅助框线相同的颜色
+    fontWeight: 'bold',
+    lineHeight: `${height}px`,
+    userSelect: 'none'
+  }
+})
+
+// Logo字体大小上限（100%页眉高度）
+const maxLogoFontSize = computed(() => {
+  const orientation = canvasOrientation.value
+  const headerFooter = headerFooterSettings.value[orientation]
+  const height = headerFooter.header.height * MM_TO_PIXEL
+  return Math.floor(height)
+})
+
+// 页脚样式
+const footerStyle = computed(() => {
+  const orientation = canvasOrientation.value
+  const margins = pageMargins.value[orientation]
+  const headerFooter = headerFooterSettings.value[orientation]
+  
+  const bottom = margins.bottom * MM_TO_PIXEL
+  const left = margins.left * MM_TO_PIXEL
+  const width = canvasSize.value.width - margins.left * MM_TO_PIXEL - margins.right * MM_TO_PIXEL
+  const height = headerFooter.footer.height * MM_TO_PIXEL
+  
+  const top = canvasSize.value.height - bottom - height
+  
+  return {
+    position: 'absolute',
+    top: `${top}px`,
+    left: `${left}px`,
+    width: `${width}px`,
+    height: `${height}px`,
+    borderTop: '1px solid green',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontSize: '30px',
+    color: '#006400',
+    fontFamily: 'Arial, sans-serif',
+    userSelect: 'none'
+  }
+})
+
+// 姓名栏样式（上方）
+const nameFieldStyle = computed(() => {
+  const orientation = canvasOrientation.value
+  const margins = pageMargins.value[orientation]
+  const headerFooter = headerFooterSettings.value[orientation]
+  
+  const top = margins.top * MM_TO_PIXEL
+  const headerHeight = headerFooter.header.height * MM_TO_PIXEL
+  const right = margins.right * MM_TO_PIXEL
+  const fieldWidth = 700 // 宽度设置为700px
+  
+  return {
+    position: 'absolute',
+    top: `${top + headerHeight * 0.1}px`,
+    right: `${right + 20}px`,
+    width: `${fieldWidth}px`,
+    height: `${headerHeight * 0.35}px`,
+    display: 'flex',
+    alignItems: 'center',
+    fontSize: '40px',
+    fontFamily: 'Arial, sans-serif',
+    color: '#006400', // 与辅助框线相同的颜色
+    textAlign: 'left',
+    userSelect: 'none'
+  }
+})
+
+// 日期栏样式（下方）
+const dateFieldStyle = computed(() => {
+  const orientation = canvasOrientation.value
+  const margins = pageMargins.value[orientation]
+  const headerFooter = headerFooterSettings.value[orientation]
+  
+  const top = margins.top * MM_TO_PIXEL
+  const headerHeight = headerFooter.header.height * MM_TO_PIXEL
+  const right = margins.right * MM_TO_PIXEL
+  const fieldWidth = 700 // 宽度设置为700px
+  
+  return {
+    position: 'absolute',
+    top: `${top + headerHeight * 0.55}px`,
+    right: `${right + 20}px`,
+    width: `${fieldWidth}px`,
+    height: `${headerHeight * 0.35}px`,
+    display: 'flex',
+    alignItems: 'center',
+    fontSize: '40px',
+    fontFamily: 'Arial, sans-serif',
+    color: '#006400', // 与辅助框线相同的颜色
+    textAlign: 'left',
+    userSelect: 'none'
+  }
+})
+
+// 页脚左文本栏样式
+const footerLeftTextStyle = computed(() => {
+  return {
+    position: 'absolute',
+    left: '20px',
+    top: '50%',
+    transform: 'translateY(-50%)',
+    fontSize: '30px',
+    color: '#006400',
+    fontFamily: 'Arial, sans-serif',
+    textAlign: 'left',
+    userSelect: 'none'
+  }
+})
+
+// 页脚右文本栏样式
+const footerRightTextStyle = computed(() => {
+  return {
+    position: 'absolute',
+    right: '20px',
+    top: '50%',
+    transform: 'translateY(-50%)',
+    fontSize: '30px',
+    color: '#006400',
+    fontFamily: 'Arial, sans-serif',
+    textAlign: 'right',
+    userSelect: 'none'
+  }
+})
+
+// 内容区样式
+const contentAreaStyle = computed(() => {
+  const area = contentArea.value
+  
+  return {
+    position: 'absolute',
+    top: `${area.top}px`,
+    left: `${area.left}px`,
+    width: `${area.width}px`,
+    height: `${area.height}px`,
+    border: '1px dashed blue',
+    pointerEvents: 'none'
+  }
+})
+
 // 画布尺寸选项
 const canvasSizeOptions = [
-  { name: 'A6', width: 1240, height: 1748 },
-  { name: 'A5', width: 1748, height: 2480 },
-  { name: 'A4', width: 2480, height: 3508 },
-  { name: 'A3', width: 3508, height: 4961 },
-  { name: '自定义', width: 1200, height: 900 }
+  { name: 'A4', width: 2480, height: 3508 }
 ]
 
 // 更改画布尺寸
@@ -432,7 +724,7 @@ const changeCanvasOrientation = () => {
 // 缩放画布
 const zoomCanvas = (delta) => {
   const newScale = canvasScale.value + delta
-  if (newScale >= 0.3 && newScale <= 2) {
+  if (newScale >= 0.2 && newScale <= 2) {
     canvasScale.value = newScale
   }
 }
@@ -454,7 +746,9 @@ const resetLayoutGridConfig = () => {
     gridLineWidth: 1,
     showGuideLines: true,
     guideLineColor: '#1890ff',
-    showDistanceLabel: true
+    showDistanceLabel: true,
+    showVerticalCenterLine: true,
+    showHorizontalCenterLine: true
   }
 }
 
@@ -1154,11 +1448,23 @@ const updateProperty = (property, value) => {
 }
 
 // 从组件库添加组件
-const addComponentFromLibrary = (componentId, x = 100, y = 200) => {
+const addComponentFromLibrary = (componentId, x, y) => {
   const component = componentLibrary.value.find(comp => comp.id === componentId)
   if (component) {
     // 记录历史
     recordHistory()
+    
+    // 确保元素被放置在内容区内部
+    const area = contentArea.value
+    // 如果没有指定位置，使用内容区的默认位置
+    if (x === undefined || y === undefined) {
+      x = area.left + 50
+      y = area.top + 50
+    } else {
+      // 确保指定的位置在内容区内部
+      x = Math.max(area.left, x)
+      y = Math.max(area.top, y)
+    }
     
     if (component.type === componentTypes.TRACE_CHAR) {
       // 描红组件：创建多个并排排列的文字元素
@@ -2379,6 +2685,13 @@ const handleMouseMove = (event) => {
         newY = snapResult.y
       }
       
+      // 确保元素不会被拖拽到内容区外部
+      const area = contentArea.value
+      newX = Math.max(area.left, newX)
+      newY = Math.max(area.top, newY)
+      newX = Math.min(area.left + area.width - elementWidth, newX)
+      newY = Math.min(area.top + area.height - elementHeight, newY)
+      
       // 查找元素在characters数组中的实际位置
       characters.value.forEach(elementGroup => {
         const charIndex = elementGroup.chars.findIndex(char => char.id === element.id)
@@ -2750,6 +3063,30 @@ onMounted(() => {
   loadUserInfo()
   // 初始化资料站数据
   initResourceStation()
+  
+  // 将初始化文字的位置调整到内容区内
+  nextTick(() => {
+    const area = contentArea.value
+    const baseX = area.left + 50
+    const baseY = area.top + 50
+    const charWidth = 150 // 每个字的宽度，根据容器大小计算
+    
+    // 更新初始化文字的位置
+    characters.value.forEach((elementGroup, index) => {
+      // 第二行的文字（索引从9开始）
+      if (index >= 9) {
+        elementGroup.chars.forEach(char => {
+          char.x = baseX + (index - 9) * charWidth
+          char.y = baseY + 180 // 第二行的Y坐标
+        })
+      } else {
+        elementGroup.chars.forEach(char => {
+          char.x = baseX + index * charWidth
+          char.y = baseY
+        })
+      }
+    })
+  })
 })
 
 // 清理事件监听器
@@ -2966,6 +3303,20 @@ const openPDFExportDialog = () => {
     // 移除不需要导出的元素
     const elementsToRemove = canvasClone.querySelectorAll('.selection-box, .canvas-indicator, .snap-indicator, .ruler-indicator, .horizontal-ruler, .vertical-ruler, .ruler-corner')
     elementsToRemove.forEach(el => el.remove())
+    
+    // 移除中分线
+    const centerLines = canvasClone.querySelectorAll('line[stroke="#006400"][stroke-dasharray="5,5"]')
+    centerLines.forEach(el => el.remove())
+    
+    // 移除内容区、页眉、页脚的边框
+    const contentArea = canvasClone.querySelector('[style*="border: 1px dashed blue"]')
+    if (contentArea) {
+      contentArea.style.border = 'none'
+    }
+    const headerFooterElements = canvasClone.querySelectorAll('[style*="border: 1px dashed green"]')
+    headerFooterElements.forEach(el => {
+      el.style.border = 'none'
+    })
     
     // 强制设置所有子元素的背景色为白色或透明，防止灰色背景
     const allElements = canvasClone.querySelectorAll('*')
@@ -4077,12 +4428,41 @@ const closeEmojiPicker = () => {
                       <option value="landscape">横排</option>
                     </select>
                   </div>
+                </div>
+                
+                <div class="property-group">
+                  <h3>Logo栏设置</h3>
+                  <div class="property-item">
+                    <label>Logo文字:</label>
+                    <input type="text" v-model="logoSettings.text" placeholder="输入Logo文字">
+                  </div>
+                  <div class="property-item">
+                    <label>字体大小:</label>
+                    <input type="number" v-model.number="logoSettings.fontSize" min="10" :max="maxLogoFontSize" placeholder="输入字体大小">
+                    <span class="property-note">上限: {{ maxLogoFontSize }}px (100%页眉高度)</span>
+                  </div>
+                </div>
+                
+                <div class="property-group">
+                  <h3>页脚文本栏设置</h3>
+                  <div class="property-item">
+                    <label>左文本栏:</label>
+                    <input type="text" v-model="footerLeftText" placeholder="输入左文本栏内容">
+                  </div>
+                  <div class="property-item">
+                    <label>右文本栏:</label>
+                    <input type="text" v-model="footerRightText" placeholder="输入右文本栏内容">
+                  </div>
+                </div>
+                
+                <div class="property-group">
+                  <h3>缩放设置</h3>
                   <div class="property-item">
                     <label>缩放比例:</label>
                     <input 
                       type="number" 
                       v-model.number="canvasScale"
-                      min="0.3"
+                      min="0.2"
                       max="2"
                       step="0.1"
                     />
@@ -4245,6 +4625,22 @@ const closeEmojiPicker = () => {
                     />
                   </div>
                   
+                  <!-- 中分线设置 -->
+                  <div class="property-item">
+                    <label>垂直中分线:</label>
+                    <input 
+                      type="checkbox" 
+                      v-model="layoutGridConfig.showVerticalCenterLine"
+                    />
+                  </div>
+                  <div class="property-item">
+                    <label>水平中分线:</label>
+                    <input 
+                      type="checkbox" 
+                      v-model="layoutGridConfig.showHorizontalCenterLine"
+                    />
+                  </div>
+                  
                   <!-- 恢复默认 -->
                   <div class="property-item">
                     <label></label>
@@ -4335,6 +4731,32 @@ const closeEmojiPicker = () => {
               <!-- 画布 -->
               <div class="canvas-area" :style="canvasStyle">
                 
+                <!-- Logo栏 -->
+                <div :style="logoStyle">{{ logoSettings.text }}</div>
+                
+                <!-- 姓名栏 -->
+                <div :style="nameFieldStyle">
+                  <span>姓名：__________ 年级：__________</span>
+                </div>
+                
+                <!-- 日期栏 -->
+                <div :style="dateFieldStyle">
+                  <span>日期：__________ 评分：__________</span>
+                </div>
+                
+                <!-- 页眉 -->
+                <div :style="headerStyle"></div>
+                
+                <!-- 页脚 -->
+                <div :style="footerStyle">
+                  <span>第 {{ currentPage }} 页</span>
+                  <div v-if="footerLeftText" :style="footerLeftTextStyle">{{ footerLeftText }}</div>
+                  <div v-if="footerRightText" :style="footerRightTextStyle">{{ footerRightText }}</div>
+                </div>
+                
+                <!-- 内容区 -->
+                <div :style="contentAreaStyle"></div>
+                
                 <!-- 页面布局网格 -->
                 <svg 
                   v-if="layoutGridConfig.enabled" 
@@ -4419,6 +4841,30 @@ const closeEmojiPicker = () => {
                       :stroke-width="layoutGridConfig.gridLineWidth"
                     />
                   </template>
+                  
+                  <!-- 垂直中分线 -->
+                  <line
+                    v-if="layoutGridConfig.showVerticalCenterLine"
+                    :x1="canvasSize.width / 2"
+                    :y1="0"
+                    :x2="canvasSize.width / 2"
+                    :y2="canvasSize.height"
+                    stroke="#006400"
+                    stroke-width="1"
+                    stroke-dasharray="5,5"
+                  />
+                  
+                  <!-- 水平中分线 -->
+                  <line
+                    v-if="layoutGridConfig.showHorizontalCenterLine"
+                    :x1="0"
+                    :y1="canvasSize.height / 2"
+                    :x2="canvasSize.width"
+                    :y2="canvasSize.height / 2"
+                    stroke="#006400"
+                    stroke-width="1"
+                    stroke-dasharray="5,5"
+                  />
                 </svg>
                 
                 <!-- 磁吸贴靠指示线 -->
